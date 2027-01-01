@@ -39,6 +39,7 @@
   let toastTimer;
   function toast(m) { $('toast').textContent = m; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3500); }
   function problem(e) {
+    if (e.code === 'device' || e.code === 'login') idle(false);
     if (e.code === 'device') { toast('Pick where to play first'); show('devices'); }
     else if (e.code === 'login') { toast(e.message); show('settings'); }
     else if (e.code === 'http403') toast(e.message || 'Spotify did not allow that');
@@ -88,7 +89,7 @@
     $('title').textContent = t ? t.title : 'Nothing playing';
     $('artist').textContent = t ? t.artist : 'Start a song, or pick something from your library';
     const a = t ? t.art : '';
-    if (t && !player.demo && t.uri !== lastUri) { lastUri = t.uri; store.set('last', JSON.stringify({ art: t.mid || a, title: t.title, artist: t.artist })); }
+    if (t && !player.demo && t.uri !== lastUri) { lastUri = t.uri; store.set('last', JSON.stringify({ art: a, title: t.title, artist: t.artist })); }
     if (a !== artUrl) { artUrl = a; if (a) { $('art').src = a; colour(a); } else { $('art').removeAttribute('src'); paint(0, 0); } }
     $('art').style.visibility = a ? '' : 'hidden';
     setIcon($('play'), S && S.playing ? 'pause' : 'play'); $('play').setAttribute('aria-label', S && S.playing ? 'Pause' : 'Play');
@@ -106,6 +107,7 @@
     $('lart').style.visibility = th ? '' : 'hidden';
     setIcon($('lplay'), $('play').dataset.icon); $('lplay').setAttribute('aria-label', $('play').getAttribute('aria-label'));
     if (view === 'lyrics') loadLyrics();
+    drawIdle(); songChanged();
   }
 
   // Lyrics: looked up only while the screen is open, then followed by the song clock
@@ -160,7 +162,7 @@
         const s = await player.state();
         if (from !== player) return;
         if (began >= holdUntil && !seeking) { sleepSong(s); S = s; syncedAt = Date.now(); checkVolume(); draw(); }
-        if (S && S.playing) { lastActive = Date.now(); idle(false); }
+        if (S && S.playing) { lastActive = Date.now(); if (!ambient() && !manual) idle(false); }
         offline = false;
       } catch (e) {
         if (e.code === 'login') { S = null; draw(); problem(e); return; }
@@ -278,19 +280,94 @@
     else setSleep({ song: next.track.uri });
   }
 
-  // Clock screen extras
-  let weatherAt = 0;
+  // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
+  // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
+  const DAY = 86400000;
+  const seen = uri => { const e = read('seen', {})[uri]; return e && Date.now() - e.at < DAY ? e : null; };
+  function saveSeen(uri, e) {
+    const all = read('seen', {}); all[uri] = e;
+    Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(6).forEach(k => delete all[k]);
+    store.set('seen', JSON.stringify(all));
+  }
+  async function learn(uri) {
+    if (!S || S.context !== uri) return 0;
+    const now = S.track, q = await player.queue();
+    if (!S || S.context !== uri) return 0;
+    const e = seen(uri) || { at: Date.now(), tracks: [] }, had = e.tracks.length;
+    [now].concat(q).forEach(t => { if (e.tracks.length < 100 && !e.tracks.some(x => x.uri === t.uri)) e.tracks.push({ id: t.id, uri: t.uri, title: t.title, artist: t.artist, art: t.mid || t.art, thumb: t.thumb, duration: t.duration }); });
+    saveSeen(uri, e);
+    return e.tracks.length - had;
+  }
+  let heard = '';
+  function songChanged() {
+    const key = S ? S.context + S.track.uri : '', uri = S && S.context;
+    if (key === heard) return;
+    heard = key;
+    if (!uri || !seen(uri)) return;
+    // Give Spotify a moment to swap in the new queue
+    setTimeout(() => learn(uri).then(n => { if (n && view === 'open' && opened.list.uri === uri) show('open'); }, () => {}), 1500);
+  }
+  async function playSeen(l, t, list) {
+    const go = () => player.playContext(l.uri, { uri: t.uri }).catch(e => { if (e.code === 'device' || e.code === 'login' || e.code === 'limit') throw e; return player.playTracks(list.slice(list.indexOf(t))); });
+    if (await act(null, go)) show('now');
+  }
+  async function spotifyList(l, head, pinButton) {
+    const here = S && S.context === l.uri;
+    if (here) await learn(l.uri).catch(() => {});
+    const ts = (seen(l.uri) || { tracks: [] }).tracks;
+    const begin = mixed => async () => { if (await act(null, async () => { await player.playContext(l.uri); if (mixed) await player.shuffle(true); })) toast('Playing ' + l.title); };
+    const bar = el('div', 'bar', [el('button', 'pill solid', here ? 'Start again' : 'Play', begin(false)), el('button', 'pill', 'Shuffle', begin(true)), pinButton]);
+    return [head, bar, note(ts.length ? 'Songs found so far. Spotify only shares what is coming up in its own playlists, so this list grows as it plays.'
+      : 'Press Play and the coming songs will appear here. Spotify does not share the full list of its own playlists with other apps.'),
+      el('div', 'list', ts.map(t => { const r = row(t, null, () => playSeen(l, t, ts)); if (S && S.track.uri === t.uri) r.classList.add('on'); return r; }))];
+  }
+
+  // Clock screen: shows by itself when nothing plays, and as a music display when nobody touches the tablet
+  let weatherAt = 0, bgUrl = '', manual = false;
+  const SKY = {
+    sun: '<circle cx="12" cy="12" r="5"/><path d="M11 1h2v3h-2zM11 20h2v3h-2zM1 11h3v2H1zM20 11h3v2h-3zM3.500 4.900l1.400-1.400L7 5.600 5.600 7zM17 18.400l1.400-1.400 2.100 2.100-1.400 1.400zM3.500 19.100L5.600 17 7 18.400l-2.100 2.100zM17 5.600l2.100-2.100 1.400 1.400L18.400 7z"/>',
+    partly: '<circle cx="9" cy="8" r="4.500" opacity=".65"/><path d="M9 21a4.500 4.500 0 01-.4-9 6 6 0 0111.300 1.600A3.800 3.800 0 0119 21z"/>',
+    cloud: '<path d="M7 19a5 5 0 01-.5-10 6.500 6.500 0 0112.300 1.700A4.200 4.200 0 0118 19z"/>',
+    rain: '<path d="M7 15a4.500 4.500 0 01-.4-9 6 6 0 0111.300 1.600A3.800 3.800 0 0117 15z"/><path d="M8 17h1.800l-1.200 5H6.800zM12.500 17h1.800l-1.200 5h-1.800zM17 17h1.800l-1.200 5h-1.800z"/>',
+    snow: '<path d="M7 15a4.500 4.500 0 01-.4-9 6 6 0 0111.300 1.600A3.800 3.800 0 0117 15z"/><circle cx="8" cy="19" r="1.400"/><circle cx="12.500" cy="21" r="1.400"/><circle cx="17" cy="19" r="1.400"/>',
+    storm: '<path d="M7 15a4.500 4.500 0 01-.4-9 6 6 0 0111.300 1.600A3.800 3.800 0 0117 15z"/><path d="M12.500 13l-4 6h3l-1 4.500 4.500-6.500h-3l1.500-4z"/>'
+  };
+  const ambient = () => store.get('ambient', 'on') === 'on';
+  // Shrinking the cover and growing it back blurs it once, which old tablets handle better than a live blur
+  function glow(url) {
+    if (url === bgUrl) return;
+    bgUrl = url;
+    const c = $('idlebg'), x = c.getContext('2d'), fill = () => { x.fillStyle = '#1b1b1b'; x.fillRect(0, 0, c.width, c.height); };
+    if (!url) return fill();
+    const i = new Image();
+    i.onload = () => {
+      if (url !== bgUrl) return;
+      let from = i;
+      [8, 24, 80].forEach(n => { const t = document.createElement('canvas'); t.width = t.height = n; const y = t.getContext('2d'); y.imageSmoothingQuality = 'high'; y.drawImage(from, 0, 0, n, n); from = t; });
+      x.imageSmoothingQuality = 'high'; x.drawImage(from, 0, 15, 80, 50, 0, 0, c.width, c.height);
+    };
+    i.onerror = fill; i.src = url;
+  }
   async function drawIdle() {
-    const l = read('last', null) || (player.demo && S ? { art: S.track.art, title: S.track.title, artist: S.track.artist } : null);
-    $('idleart').hidden = !(l && l.art); if (l && l.art) $('idleart').src = l.art;
-    $('idlelast').textContent = l ? 'Last played: ' + l.title + (l.artist ? ', ' + l.artist : '') : '';
-    const place = read('place', null);
-    if (!place) { $('idleweather').textContent = ''; return; }
+    if ($('idle').hidden) return;
+    const t = S ? S.track : player.demo ? null : read('last', null), on = !!(S && S.playing), a = t ? t.art || '' : '';
+    $('idle').classList.toggle('playing', on);
+    $('idlesong').hidden = !t; $('rec').hidden = !a; $('idlebar').hidden = !S;
+    if (t) { $('idlelabel').textContent = S ? S.device : 'Last played'; $('idletitle').textContent = t.title; $('idleartist').textContent = t.artist || ''; }
+    ['idleart', 'idlecentre'].forEach(n => { if (a && $(n).getAttribute('src') !== a) $(n).src = a; });
+    setIcon($('idleplay'), on ? 'pause' : 'play'); $('idleplay').setAttribute('aria-label', on ? 'Pause' : 'Play');
+    glow(a); idleBar();
+    const place = read('place', null), box = $('idleweather');
+    if (!place) { box.textContent = ''; return; }
     if (Date.now() - weatherAt < 1800000) return;
     weatherAt = Date.now();
-    try { $('idleweather').textContent = await window.Weather.now(place, store.get('unit', 'C')) + ' in ' + place.name; }
-    catch (e) { $('idleweather').textContent = ''; weatherAt = Date.now() - 1500000; } // try again in 5 minutes
+    try {
+      const w = await window.Weather.now(place, store.get('unit', 'C'));
+      box.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + SKY[w.kind] + '</svg>';
+      box.appendChild(document.createTextNode(w.text + ' in ' + place.name));
+    } catch (e) { box.textContent = ''; weatherAt = Date.now() - 1500000; } // try again in 5 minutes
   }
+  function idleBar() { if (S) $('idlebar').firstChild.style.width = progress() / S.track.duration * 100 + '%'; }
 
   const views = {
     async library() {
@@ -314,12 +391,14 @@
     async open() {
       const l = opened.list, head = el('div', 'head', [el('button', 'pill', 'Back', () => show(opened.from)), el('h2', '', l.title), el('small', '', l.sub || '')]);
       const pinned = pins().some(p => p.uri === l.uri);
-      const bar = el('div', 'bar', [el('button', 'pill solid', 'Play', () => playList(l)), el('button', 'pill', 'Shuffle', () => shuffleList(l, total)),
-        el('button', 'pill', pinned ? 'Unpin from main screen' : 'Pin to main screen', () => pin(l, !pinned))]);
+      const pinButton = el('button', 'pill', pinned ? 'Unpin from main screen' : 'Pin to main screen', () => pin(l, !pinned));
+      if (seen(l.uri)) return spotifyList(l, head, pinButton);
+      const bar = el('div', 'bar', [el('button', 'pill solid', 'Play', () => playList(l)), el('button', 'pill', 'Shuffle', () => shuffleList(l, total)), pinButton]);
       let total = 0, first;
       try { first = await player.songs(l, 0); } catch (e) {
         if (e.code !== 'http404' && e.code !== 'http403') throw e;
-        return [head, bar, note('Spotify does not let other apps list the songs in this one, but you can still play it.')];
+        saveSeen(l.uri, { at: Date.now(), tracks: [] });
+        return spotifyList(l, head, pinButton);
       }
       total = first.total;
       return [head, bar].concat(first.tracks.length ? pages(first, o => player.songs(l, o), t => playIn(l, t)) : note('There are no songs here yet.'));
@@ -378,7 +457,7 @@
     },
     async settings() {
       const inn = spotify && spotify.signedIn(), out = [el('h2', '', 'Settings')];
-      if (inn) out.push(set('Spotify', 'Connected', 'Sign out', () => { spotify.signOut(); S = null; player = window.DemoPlayer; setSleep(null); store.set('last', 'null'); store.set('pins', '[]'); drawQuick(); sync(); show('settings'); }));
+      if (inn) out.push(set('Spotify', 'Connected', 'Sign out', () => { spotify.signOut(); S = null; player = window.DemoPlayer; setSleep(null); store.set('last', 'null'); store.set('seen', '{}'); store.set('pins', '[]'); drawQuick(); sync(); show('settings'); }));
       else if (framed) out.push(note('You are looking at a preview with sample songs. Spotify sign-in works once this runs at its own web address.'));
       else {
         const c = el('input', '', []); c.id = 'cid'; c.placeholder = 'Spotify Client ID'; c.value = clientId; c.autocomplete = 'off'; c.setAttribute('aria-label', 'Spotify Client ID');
@@ -412,7 +491,8 @@
       const timing = set('Lyrics timing', shift ? Math.abs(shift) / 1000 + ' s ' + (shift > 0 ? 'earlier' : 'later') : 'Matches the song. Adjust if your speaker lags', 'Later', move(-250));
       timing.appendChild(el('button', 'pill', 'Earlier', move(250)));
       out.push(timing);
-      out.push(set('Clock screen', 'Appears after 2 minutes with nothing playing', 'Show now', () => idle(true)));
+      out.push(set('Clock screen', 'Appears after 2 minutes with nothing playing', 'Show now', () => { idle(true); manual = true; }));
+      out.push(set('Show it while music plays', 'Cover, clock and spinning record after a minute without a touch', ambient() ? 'On' : 'Off', () => { store.set('ambient', ambient() ? 'off' : 'on'); show('settings'); }));
       if (document.documentElement.requestFullscreen) out.push(set('Full screen', 'Hide the browser bars', document.fullscreenElement ? 'Exit' : 'Enter', () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => toast('Full screen is not available here')); }));
       return out;
     }
@@ -438,8 +518,8 @@
     body.textContent = ''; kids.forEach(k => k && body.appendChild(k));
   }
 
-  function idle(on) { if ($('idle').hidden === on) { $('idle').hidden = !on; if (on) { drawIdle(); drift(); } } }
-  function drift() { const b = $('idlebox'); b.style.top = 20 + Math.random() * Math.max(0, innerHeight - b.offsetHeight - 40) + 'px'; b.style.left = 20 + Math.random() * Math.max(0, innerWidth - b.offsetWidth - 40) + 'px'; }
+  function idle(on) { if (!on) manual = false; if ($('idle').hidden === on) { $('idle').hidden = !on; if (on) { drawIdle(); drift(); } } }
+  function drift() { $('idlebox').style.transform = 'translate(' + Math.round(Math.random() * 24 - 12) + 'px,' + Math.round(Math.random() * 20 - 10) + 'px)'; }
   let minute = -1;
   function tick() {
     const d = new Date(), h = d.getHours(), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[ap]\.?m\.?$/i, '');
@@ -447,7 +527,8 @@
     $('idledate').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
     $('dim').classList.toggle('on', store.get('night-dim', 'on') === 'on' && (h >= 23 || h < 7) && Date.now() - lastTouch > 20000);
     if (d.getMinutes() !== minute) { minute = d.getMinutes(); if (!$('idle').hidden) { drawIdle(); drift(); } } // moves each minute so nothing burns in
-    if (!(S && S.playing) && Date.now() - lastActive > 120000) idle(true);
+    if (S && S.playing ? ambient() && view === 'now' && Date.now() - lastTouch > 60000 : Date.now() - lastActive > 120000) idle(true);
+    if (!$('idle').hidden) idleBar();
     if (S && S.playing && !seeking && view === 'now') drawSeek(progress());
     sleepTick();
   }
@@ -455,6 +536,7 @@
   let lastTouch = Date.now();
   document.addEventListener('pointerdown', () => { lastTouch = lastActive = Date.now(); $('dim').classList.remove('on'); }, true);
   $('idle').addEventListener('click', () => { idle(false); sync(); });
+  $('idleplay').addEventListener('click', e => { e.stopPropagation(); $('play').click(); });
 
   $('tabs').innerHTML = [['now', 'Now playing'], ['lyrics', 'Lyrics'], ['library', 'Library'], ['search', 'Search'], ['queue', 'Queue'], ['devices', 'Devices']].map(t => `<button id="tab-${t[0]}" data-view="${t[0]}" aria-label="${t[1]}">${icon(t[0])}</button>`).join('');
   ['shuffle', 'prev', 'next', 'repeat', 'like'].forEach(n => { $(n).innerHTML = icon(n); });
