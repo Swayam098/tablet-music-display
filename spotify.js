@@ -103,7 +103,7 @@ window.SpotifyPlayer = function (clientId) {
         call('GET', '/me/library/contains?uris=' + E(t.uri)).then(r => { likes[t.uri] = !!r[0]; }, () => {});
       }
       const d = s.device || {};
-      return { context: s.context ? s.context.uri : '', playing: s.is_playing, progress: s.progress_ms || 0, track: t, shuffle: s.shuffle_state, repeat: s.repeat_state, liked: likes[t.uri], device: d.name || 'Choose a device', volume: d.supports_volume === false ? null : d.volume_percent };
+      return { context: s.context ? s.context.uri : '', playing: s.is_playing, progress: s.progress_ms || 0, track: t, shuffle: s.shuffle_state, repeat: s.repeat_state, liked: likes[t.uri], device: d.name || 'Choose a device', type: d.type || '', volume: d.supports_volume === false ? null : d.volume_percent };
     },
     play: () => put('/me/player/play'), pause: () => put('/me/player/pause'),
     next: () => call('POST', '/me/player/next'), prev: () => call('POST', '/me/player/previous'),
