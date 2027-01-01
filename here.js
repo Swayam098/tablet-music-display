@@ -1,6 +1,6 @@
 // Makes this page a Spotify player of its own, with Spotify's Web Playback SDK. Loaded only when switched on.
 window.Here = (function () {
-  const NAME = 'Music Display';
+  const NAME = window.tabletVolume ? 'Music Display' : 'Music Display (browser)'; // so Silk and the app are not mixed up
   let sdk = null, id = '', loading = null, problem = '', misses = 0, spot = '';
   function load() {
     if (!loading) loading = new Promise((done, no) => {
@@ -24,7 +24,7 @@ window.Here = (function () {
       const p = sdk = new window.Spotify.Player({ name: NAME, volume: 1, getOAuthToken: cb => token().then(cb, () => {}) });
       const bad = (type, words) => p.addListener(type, e => { problem = words + (e && e.message ? ' (' + e.message + ')' : ''); on.problem(words); });
       p.addListener('ready', e => { id = e.device_id; problem = ''; on.ready(id); });
-      p.addListener('not_ready', () => { id = ''; });
+      p.addListener('not_ready', () => { id = ''; setTimeout(() => { if (sdk === p && !id) p.connect(); }, 3000); }); // lost the line: dial again
       p.addListener('player_state_changed', s => {
         // Real progress through a song means the sound works
         const t = s && s.track_window && s.track_window.current_track;

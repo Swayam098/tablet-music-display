@@ -80,12 +80,20 @@ window.SpotifyPlayer = function (clientId) {
   const E = encodeURIComponent, likes = {};
   // Name the device that is playing: a bare "play" is sometimes accepted and then ignored
   let deviceId = '';
+  // A player that has just started is unknown to Spotify for a few seconds
+  const settle = async run => {
+    for (const ms of [700, 1500, 2500, 0]) {
+      try { return await run(); } catch (e) { if (e.code !== 'http404' || !ms) throw e; await new Promise(r => setTimeout(r, ms)); }
+    }
+  };
   const begin = async body => {
     deviceId = deviceId || window.Here.id();
     if (!deviceId) return call('PUT', '/me/player/play', body);
     try { return await call('PUT', '/me/player/play?device_id=' + E(deviceId), body); } catch (e) {
       if (e.code !== 'http404') throw e;
-      deviceId = ''; return call('PUT', '/me/player/play', body);
+      const gone = deviceId, own = window.Here.id(); deviceId = '';
+      if (own && own !== gone) { await settle(() => call('PUT', '/me/player/play?device_id=' + E(own), body)); return; }
+      return call('PUT', '/me/player/play', body);
     }
   };
   const history50 = () => keep('recent', async () => (await call('GET', '/me/player/recently-played?limit=50')).items.filter(x => x.track));
@@ -151,7 +159,10 @@ window.SpotifyPlayer = function (clientId) {
       return { tracks: r.tracks.items.filter(Boolean).map(track), artists: r.artists ? r.artists.items.filter(Boolean).slice(0, 5).map(person) : [], albums: r.albums ? r.albums.items.filter(Boolean).map(album) : [], playlists: r.playlists.items.filter(Boolean).map(list) };
     },
     async devices() { return (await call('GET', '/me/player/devices')).devices.filter(d => d.id && !d.is_restricted).map(d => ({ id: d.id, name: d.name, type: d.type, active: d.is_active })); },
-    transfer: (id, play) => put('/me/player', play ? { device_ids: [id], play: true } : { device_ids: [id] }),
+    transfer: (id, play) => {
+      const go = () => put('/me/player', play ? { device_ids: [id], play: true } : { device_ids: [id] });
+      return id === window.Here.id() ? settle(go) : go();
+    },
     key: async () => { if (!tok) throw fail('login', 'Please sign in to Spotify'); if (Date.now() > tok.until) await refresh(); return tok.access; },
     playContext: (uri, offset) => begin(offset ? { context_uri: uri, offset } : { context_uri: uri }),
     albums: () => keep('albums', async () => (await call('GET', '/me/albums?limit=50')).items.map(x => x.album).filter(Boolean).map(album)),

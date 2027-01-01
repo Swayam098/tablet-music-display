@@ -295,14 +295,28 @@
     return [box, more];
   }
   // Play in this app itself, without the tablet's Spotify app
-  let nudge;
+  let nudge, claim = false;
+  async function takeOver(id) {
+    claim = false;
+    const ok = await act({ device: window.Here.NAME }, () => player.transfer(id, !!(S && S.playing)));
+    if (ok) toast('Music now plays in this app');
+    return ok;
+  }
+  // Picked in the list of devices: switch it on if needed, then move the music here
+  function useInside() {
+    if (oldApp()) return toast('Install the newest Music Display app first');
+    store.set('inside', 'on'); window.Here.wake();
+    if (!player.has('streaming')) { toast('Spotify needs your OK for this'); return spotify.login().catch(problem); }
+    if (window.Here.id()) return takeOver(window.Here.id()).then(ok => { if (ok) show('now'); });
+    claim = true; toast('Starting the player…'); window.Here.stop(); playInside();
+  }
   function playInside() {
     if (framed || player.demo || store.get('inside', 'off') !== 'on' || !player.has('streaming')) return;
     window.Here.start(() => spotify.key(), {
       ready(id) {
         // Take over from this tablet's Spotify app, or if nothing plays. Leave other speakers alone
-        if (S && S.playing && !playsHere() && S.device !== window.Here.NAME) return;
-        act(null, () => player.transfer(id, !!(S && S.playing))).then(ok => { if (ok) toast('Music now plays in this app'); });
+        if (!claim && S && S.playing && !playsHere() && S.device !== window.Here.NAME) return;
+        takeOver(id);
       },
       change() { clearTimeout(nudge); nudge = setTimeout(() => { if (!coming || Date.now() - coming.at > 800) sync(); }, 400); },
       problem: toast,
@@ -398,7 +412,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 19, DAY = 86400000;
+  const VERSION = 20, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -698,10 +712,13 @@
       return [at ? el('h2', '', 'Now playing') : null, first ? el('div', 'list', first) : null, el('h2', '', 'Next'), q.length ? el('div', 'list', q.map((t, i) => row(t, null, jump(t, i)))) : note('Nothing is queued after this song.')];
     },
     async devices() {
-      const d = await player.devices();
+      const inside = window.Here, all = await player.devices(), mine = !player.demo && !framed;
+      // Spotify keeps listing players that have gone. Of those with our name, only this one is real
+      const d = mine ? all.filter(x => x.name !== inside.NAME) : all;
+      if (mine) d.unshift({ id: 'inside', name: 'This app (' + inside.NAME + ')', type: 'Speaker', active: !!(inside.id() && all.some(x => x.id === inside.id() && x.active)), here: true });
       return [el('h2', '', 'Play on'), d.length ? el('div', 'list', d.map(x => {
         const i = el('span', 'ico', []); i.innerHTML = icon(x.type);
-        const b = el('button', 'main', [i, el('span', '', [el('b', '', x.name), el('small', '', x.active ? 'Playing here' : 'Tap to switch')])], async () => { if (await act({ device: x.name }, () => player.transfer(x.id))) show('now'); });
+        const b = el('button', 'main', [i, el('span', '', [el('b', '', x.name), el('small', '', x.active ? 'Playing here' : 'Tap to switch')])], async () => { if (x.here) return useInside(); if (await act({ device: x.name }, () => player.transfer(x.id))) show('now'); });
         return el('div', 'row' + (x.active ? ' on' : ''), b);
       })) : note('No devices found. Open Spotify on your phone, computer or speaker, then tap Refresh.'), el('button', 'pill', 'Refresh', () => show('devices'))];
     },
