@@ -119,6 +119,11 @@ window.SpotifyPlayer = function (clientId) {
     async devices() { return (await call('GET', '/me/player/devices')).devices.filter(d => d.id && !d.is_restricted).map(d => ({ id: d.id, name: d.name, type: d.type, active: d.is_active })); },
     transfer: id => put('/me/player', { device_ids: [id] }),
     playContext: uri => put('/me/player/play', { context_uri: uri }),
+    liked: async offset => {
+      const r = await call('GET', '/me/tracks?limit=50&offset=' + offset);
+      return { total: r.total, tracks: r.items.map(x => x.track).filter(Boolean).map(track) };
+    },
+    playTracks: ts => put('/me/player/play', { uris: ts.map(t => t.uri) }),
     playTrack: t => put('/me/player/play', { uris: [t.uri] })
   };
 };

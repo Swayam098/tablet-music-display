@@ -32,7 +32,7 @@ window.DemoPlayer = (function () {
     1: ['Left the town with the windows down', 'Salt on the glass and the radio low', 'You were asleep before the bridge', 'I let the last exit go', '♪', 'It’s a long way down the coast', 'And I’m not counting the miles', 'Every light that I love the most', 'Is a light we pass for a while', '♪', 'Gas station coffee at half past two', 'A paper map we never could fold', 'You said that the sea looked new', 'I said that it only looked cold', '♪', 'It’s a long way down the coast', 'And the morning is taking its time', 'Of all the roads I could choose the most', 'I’d still choose yours over mine'],
     2: ['The boats lie down on the sand', 'Like they finally heard the news', 'I walk where the water was', 'And carry both my shoes', '♪', 'Low tide, low tide', 'Show me what you hide', 'Everything I threw away', 'Is waiting on the other side']
   };
-  const liked = { 1: true };
+  const liked = { 1: true, 3: true, 4: true, 7: true };
   const now = () => playing ? pos + Date.now() - at : pos;
   const set = p => { pos = p; at = Date.now(); };
   const go = d => { if (d > 0 && extra.length) current = extra.shift(); else { i = (i + d + tracks.length) % tracks.length; current = tracks[i]; } set(0); };
@@ -62,6 +62,8 @@ window.DemoPlayer = (function () {
     async devices() { return devices; },
     async transfer(id) { devices = devices.map(d => Object.assign({}, d, { active: d.id === id })); },
     async playContext(uri) { start(+uri.split(':')[2]); },
+    async liked(offset) { const l = tracks.filter(t => liked[t.id]); return { total: l.length, tracks: l.slice(offset) }; },
+    async playTracks(ts) { start(tracks.findIndex(x => x.id === ts[0].id)); extra = ts.slice(1); },
     async playTrack(t) { start(tracks.findIndex(x => x.id === t.id)); }
   };
 })();

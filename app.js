@@ -31,7 +31,7 @@
   const framed = window.top !== window;
   let clientId = window.CONFIG.clientId || store.get('client-id', '');
   let spotify = null, player = window.DemoPlayer;
-  let S = null, syncedAt = 0, holdUntil = 0, view = 'now', lastActive = Date.now(), seeking = false, artUrl = null, offline = false, timer;
+  let S = null, syncedAt = 0, holdUntil = 0, view = 'now', lastActive = Date.now(), seeking = false, sliding = false, wanted = null, artUrl = null, offline = false, timer;
 
   let toastTimer;
   function toast(m) { $('toast').textContent = m; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3500); }
@@ -90,8 +90,8 @@
     on('shuffle', S && S.shuffle); on('repeat', S && S.repeat !== 'off'); on('like', S && S.liked);
     $('repeat').classList.toggle('one', !!S && S.repeat === 'track');
     $('seek').disabled = $('like').disabled = !S;
-    $('volume').disabled = !S || S.volume == null;
-    if (S && S.volume != null && document.activeElement !== $('volume')) $('volume').value = S.volume;
+    $('volume').disabled = !S; $('volume').classList.toggle('off', !!S && S.volume == null);
+    if (S && !sliding) $('volume').value = S.volume == null ? 50 : S.volume;
     $('volume').style.setProperty('--p', $('volume').value + '%');
     $('device').lastChild.textContent = S ? S.device : 'Choose a device';
     drawSeek(progress());
@@ -153,7 +153,7 @@
       try {
         const s = await player.state();
         if (from !== player) return;
-        if (began >= holdUntil && !seeking) { S = s; syncedAt = Date.now(); draw(); }
+        if (began >= holdUntil && !seeking) { S = s; syncedAt = Date.now(); checkVolume(); draw(); }
         if (S && S.playing) { lastActive = Date.now(); idle(false); }
         offline = false;
       } catch (e) {
@@ -162,6 +162,13 @@
       }
     }
     if (!document.hidden) timer = setTimeout(sync, wait());
+  }
+  // Speakers can take a few seconds to report a new volume. Show what was asked for until then.
+  function checkVolume() {
+    if (!wanted || !S) return;
+    if (S.device !== wanted.device || S.volume == null || Math.abs(S.volume - wanted.v) <= 3) wanted = null;
+    else if (Date.now() < wanted.until) S.volume = wanted.v;
+    else { wanted = null; toast(S.device + ' did not change its volume. Use its own volume buttons'); }
   }
   // Spotify counts requests, so check gently: sooner at the end of a song, rarely on the clock screen.
   function wait() {
@@ -176,21 +183,48 @@
     finally { clearTimeout(timer); timer = setTimeout(sync, player.demo ? 0 : 1250); }
   }
 
-  const row = (t, side) => {
-    const r = el('div', 'row', [el('button', 'main', [img(t.thumb || t.art), el('span', '', [el('b', '', t.title), el('small', '', t.artist || '')])], () => playTrack(t))]);
+  const row = (t, side, go) => {
+    const r = el('div', 'row', [el('button', 'main', [img(t.thumb || t.art), el('span', '', [el('b', '', t.title), el('small', '', t.artist || '')])], go || (() => playTrack(t)))]);
     if (side) r.appendChild(side);
     return r;
   };
   const tile = (t, go) => el('button', 'tile', [el('i', '', img(t.mid || t.art)), el('b', '', t.title), el('small', '', t.sub || t.artist || '')], go);
   async function playTrack(t) { if (await act(null, () => player.playTrack(t))) show('now'); }
   async function playList(l) { if (await act(null, () => player.playContext(l.uri))) show('now'); }
+  // Playing a song from the list carries on down the list
+  async function playFrom(ts) { if (await act(null, () => player.playTracks(ts.slice(0, 100)))) show('now'); }
+  async function shuffleLiked(total) {
+    let ts;
+    try { ts = (await player.liked(Math.floor(Math.random() * Math.max(1, total - 49)))).tracks; } catch (e) { return problem(e); }
+    for (let i = ts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)), x = ts[i]; ts[i] = ts[j]; ts[j] = x; }
+    if (ts.length) playFrom(ts);
+  }
   const note = s => el('p', 'note', s);
 
   const views = {
     async library() {
+      const face = el('i', 'heart', []), heart = el('button', 'tile', [face, el('b', '', 'Liked Songs'), el('small', '', 'Songs you’ve liked')], () => show('liked'));
+      face.innerHTML = icon('like');
       const r = await Promise.all([player.playlists(), player.recent().catch(() => [])]);
-      return [el('h2', '', 'Your playlists'), r[0].length ? el('div', 'tiles', r[0].map(l => tile(l, () => playList(l)))) : note('No playlists yet.'),
+      return [el('h2', '', 'Your playlists'), el('div', 'tiles', [heart].concat(r[0].map(l => tile(l, () => playList(l))))), r[0].length ? null : note('No playlists yet.'),
         r[1].length ? el('h2', '', 'Recently played') : null, el('div', 'tiles', r[1].map(t => tile(t, () => playTrack(t))))];
+    },
+    async liked() {
+      const first = await player.liked(0), all = first.tracks.slice();
+      const count = first.total + (first.total === 1 ? ' song' : ' songs');
+      const top = el('div', 'head', [el('button', 'pill', 'Back', () => show('library')), el('h2', '', 'Liked Songs'), el('small', '', count)]);
+      if (!all.length) return [top, note('Songs you like will show up here.')];
+      top.appendChild(el('button', 'pill solid', 'Shuffle', () => shuffleLiked(first.total)));
+      const box = el('div', 'list', []), add = ts => ts.forEach(t => box.appendChild(row(t, null, () => playFrom(all.slice(all.indexOf(t))))));
+      add(all);
+      let offset = 50;
+      const more = el('button', 'pill', 'Show more', async () => {
+        more.disabled = true;
+        try { const r = await player.liked(offset); offset += 50; all.push.apply(all, r.tracks); add(r.tracks); more.hidden = offset >= first.total; } catch (e) { problem(e); }
+        more.disabled = false;
+      });
+      more.hidden = offset >= first.total;
+      return [top, box, more];
     },
     async search() {
       const q = $('q').value.trim();
@@ -241,7 +275,7 @@
   async function show(v) {
     const same = v === view, mine = ++ticket; view = v;
     document.querySelectorAll('.view').forEach(s => { s.hidden = s.id !== v; });
-    document.querySelectorAll('#rail button').forEach(b => { const on = b.dataset.view === v; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+    document.querySelectorAll('#rail button').forEach(b => { const on = b.dataset.view === (v === 'liked' ? 'library' : v); b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
     if (v === 'lyrics') { loadLyrics(); $('lines').dataset.moved = ''; follow(); }
     if (!views[v]) return;
     const body = $(v).querySelector('.body');
@@ -285,11 +319,17 @@
   $('prev').onclick = () => act(null, () => player.prev());
   $('shuffle').onclick = () => { const v = !(S && S.shuffle); act({ shuffle: v }, () => player.shuffle(v)); };
   $('repeat').onclick = () => { const v = { off: 'context', context: 'track', track: 'off' }[S ? S.repeat : 'off']; act({ repeat: v }, () => player.repeat(v)); };
-  $('like').onclick = () => { if (!S) return; const v = !S.liked, t = S.track; act({ liked: v }, () => player.like(t, v)); };
+  $('like').onclick = () => { if (!S) return; const v = !S.liked, t = S.track; act({ liked: v }, () => player.like(t, v)).then(ok => { if (ok) toast(v ? 'Added to Liked Songs' : 'Removed from Liked Songs'); }); };
   $('seek').oninput = e => { seeking = true; drawSeek(e.target.value / 1000 * S.track.duration); };
   $('seek').onchange = e => { const ms = e.target.value / 1000 * S.track.duration; seeking = false; act({ progress: ms }, () => player.seek(ms)); };
-  $('volume').oninput = e => e.target.style.setProperty('--p', e.target.value + '%');
-  $('volume').onchange = e => { const v = +e.target.value; e.target.blur(); act({ volume: v }, () => player.volume(v)); };
+  $('volume').oninput = e => { sliding = true; e.target.style.setProperty('--p', e.target.value + '%'); };
+  $('volume').onchange = e => {
+    const v = +e.target.value; sliding = false;
+    if (S.volume == null) { draw(); return toast(S.device + ' does not let other apps change its volume. Use its own buttons'); }
+    wanted = { v, device: S.device, until: Date.now() + 6000 };
+    act({ volume: v }, () => player.volume(v)).then(ok => { if (!ok) wanted = null; });
+  };
+  $('volume').addEventListener('pointercancel', () => { sliding = false; });
   let typing;
   $('q').oninput = () => { clearTimeout(typing); typing = setTimeout(() => show('search'), 700); };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { sync(); awake(); } });
