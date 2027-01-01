@@ -282,7 +282,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 9, DAY = 86400000;
+  const VERSION = 10, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -427,6 +427,7 @@
   }
   function idleBar() { if (S) $('idlebar').firstChild.style.width = progress() / S.track.duration * 100 + '%'; }
 
+  let codes = false; // Check for problems: names by default, Spotify's ID codes on request
   const views = {
     // No sign-in keys here, so a photo of it is safe to share with a helper
     async check() {
@@ -437,23 +438,36 @@
       add('Tablet animations', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'on');
       add('Spotify', real ? 'connected' : 'not connected, sample songs');
       if (real) {
+        const mine = await player.playlists().catch(() => []);
+        await collect().catch(() => []);
+        const known = read('found', {});
+        const nameOf = uri => {
+          if (!uri) return 'no playlist';
+          if (codes) return uri;
+          const own = mine.find(l => same(l.uri, uri)), f = known[idOf(uri)];
+          if (own) return own.title;
+          if (f && f.list) return f.list.title;
+          return /playlist:/.test(uri) ? 'another playlist' : /collection/.test(uri) ? 'Liked Songs' : 'an ' + (uri.split(':').slice(-2)[0] || 'unknown place');
+        };
         add('Permissions', ['user-top-read', 'playlist-modify-private', 'playlist-modify-public'].every(s => player.has(s)) ? 'all allowed' : 'some missing: sign out and connect again');
         const line = async (name, run) => { try { add(name, await run()); } catch (e) { add(name, 'failed: ' + e.message); } };
         await line('Signed in as', () => player.account());
-        await line('Playing now', async () => { const s = await player.state(); return s ? (s.playing ? 'yes' : 'paused') + ' on ' + s.device + ', from ' + (s.context || 'no playlist') : 'nothing'; });
+        await line('Playing now', async () => { const s = await player.state(); return s ? (s.playing ? 'yes' : 'paused') + ' on ' + s.device + ', from ' + nameOf(s.context) : 'nothing'; });
         await line('Coming songs', async () => { const q = await player.queue(); return q.length + ' songs, ' + new Set(q.map(t => t.uri)).size + ' different'; });
         await line('Songs came from', async () => {
-          const n = {}; (await player.origins()).forEach(u => { const k = !u ? 'nothing named' : /playlist:/.test(u) ? 'playlist ' + idOf(u) : u.split(':').slice(-2)[0]; n[k] = (n[k] || 0) + 1; });
+          const n = {}; (await player.origins()).forEach(u => { const k = nameOf(u); n[k] = (n[k] || 0) + 1; });
           return Object.keys(n).map(k => n[k] + ' × ' + k).join(', ') || 'no history';
         });
         await line('Spotify playlists', async () => {
-          await collect(); const f = read('found', {});
+          const f = known;
+          if (!codes) return Object.keys(f).filter(id => f[id].list).map(id => f[id].list.title).join(', ') || 'none found yet';
           return Object.keys(f).map(id => id + ' = ' + (f[id].list ? f[id].list.title : 'not by Spotify') + (f[id].why ? ' (' + f[id].why + ')' : '')).join(', ') || 'none found yet';
         });
-        if (opened) add('Last playlist', opened.list.title + ', ' + opened.list.uri + ', ' + (seen(opened.list.uri) ? 'Spotify’s own, ' + seen(opened.list.uri).tracks.length + ' songs found' : 'normal'));
-        (player.trouble || []).forEach(t => add('Refused', t));
+        if (opened) add('Last playlist', opened.list.title + ', ' + (codes ? opened.list.uri + ', ' : '') + (seen(opened.list.uri) ? 'Spotify’s own, ' + seen(opened.list.uri).tracks.length + ' songs found' : 'normal'));
+        const no = player.trouble || [];
+        if (codes) no.forEach(t => add('Refused', t)); else add('Refused by Spotify', no.length ? no.length + ' recent, see technical details' : 'nothing');
       }
-      return [el('div', 'head', [el('button', 'pill', 'Back', () => show('settings')), el('h2', '', 'Check for problems')]), el('ul', 'facts', facts), el('button', 'pill', 'Check again', () => show('check'))];
+      return [el('div', 'head', [el('button', 'pill', 'Back', () => show('settings')), el('h2', '', 'Check for problems')]), el('ul', 'facts', facts), el('div', 'bar', [el('button', 'pill', 'Check again', () => show('check')), el('button', 'pill', codes ? 'Hide technical details' : 'Show technical details', () => { codes = !codes; show('check'); })])];
     },
     async library() {
       const face = el('i', 'heart', []), heart = el('button', 'tile', [face, el('b', '', 'Liked Songs'), el('small', '', 'Songs you’ve liked')], () => show('liked'));
