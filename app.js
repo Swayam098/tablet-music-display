@@ -305,7 +305,13 @@
         act(null, () => player.transfer(id, !!(S && S.playing))).then(ok => { if (ok) toast('Music now plays in this app'); });
       },
       change() { clearTimeout(nudge); nudge = setTimeout(() => { if (!coming || Date.now() - coming.at > 800) sync(); }, 400); },
-      problem: toast
+      problem: toast,
+      failed(words) {
+        store.set('inside', 'off'); store.set('inside-why', new Date().toLocaleTimeString() + ' ' + words);
+        setTimeout(() => window.Here.stop(), 1000); // let the pause go out first
+        coming = null;
+        toast('Playing in this app does not work on this tablet, so it is off again'); show('devices');
+      }
     }).catch(problem);
   }
   const oldApp = () => !!window.tabletVolume && typeof window.tabletVolume.appVersion !== 'function';
@@ -392,7 +398,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 17, DAY = 86400000;
+  const VERSION = 18, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -576,7 +582,7 @@
           return Object.keys(f).map(id => id + ' = ' + (f[id].list ? f[id].list.title : 'not by Spotify') + (f[id].why ? ' (' + f[id].why + ')' : '')).join(', ') || 'none found yet';
         });
         if (opened) add('Last playlist', opened.list.title + ', ' + (codes ? opened.list.uri + ', ' : '') + (seen(opened.list.uri) ? 'Spotify’s own, ' + seen(opened.list.uri).tracks.length + ' songs found' : 'normal'));
-        add('Play in this app', store.get('inside', 'off') === 'on' ? window.Here.status() : 'off'); if (window.tabletVolume) add('Tablet app', oldApp() ? '1' : String(window.tabletVolume.appVersion()));
+        add('Play in this app', store.get('inside', 'off') === 'on' ? window.Here.status() : 'off' + (store.get('inside-why', '') ? ', stopped ' + store.get('inside-why', '') : '')); if (window.tabletVolume) add('Tablet app', oldApp() ? '1' : String(window.tabletVolume.appVersion()));
         picks.forEach(t => add('Song picked', t));
         const no = player.trouble || [];
         if (codes) no.forEach(t => add('Refused', t)); else add('Refused by Spotify', no.length ? no.length + ' recent, see technical details' : 'nothing');
