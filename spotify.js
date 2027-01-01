@@ -69,6 +69,7 @@ window.SpotifyPlayer = function (clientId) {
   };
   const album = a => ({ id: a.id, uri: a.uri, kind: 'albums', title: a.name, sub: (a.artists || []).map(x => x.name).join(', '), art: mid(a.images) });
   const E = encodeURIComponent, likes = {};
+  const history50 = () => keep('recent', async () => (await call('GET', '/me/player/recently-played?limit=50')).items.filter(x => x.track));
   const put = (p, b) => call('PUT', p, b);
 
   return {
@@ -113,10 +114,16 @@ window.SpotifyPlayer = function (clientId) {
     async queue() { return (await call('GET', '/me/player/queue')).queue.map(track); },
     enqueue: t => call('POST', '/me/player/queue?uri=' + E(t.uri)),
     playlists: () => keep('lists', async () => (await call('GET', '/me/playlists?limit=50')).items.filter(Boolean).map(list)),
-    recent: () => keep('recent', async () => {
+    recent: async () => {
       const seen = {};
-      return (await call('GET', '/me/player/recently-played?limit=30')).items.map(x => track(x.track)).filter(t => !seen[t.uri] && (seen[t.uri] = true)).slice(0, 12);
-    }),
+      return (await history50()).map(x => track(x.track)).filter(t => !seen[t.uri] && (seen[t.uri] = true)).slice(0, 12);
+    },
+    // Playlists that recent songs were played from, on any device
+    sources: async () => (await history50()).map(x => x.context && x.context.type === 'playlist' ? x.context.uri : '').filter(Boolean),
+    playlist: async uri => {
+      const p = await call('GET', '/playlists/' + E(uri.split(':').pop()) + '?fields=' + E('id,uri,name,images,owner(id)'));
+      return Object.assign(list(p), { sub: 'Made by Spotify' });
+    },
     async search(q) {
       const r = await call('GET', '/search?type=track,album,playlist&limit=10&q=' + E(q));
       return { tracks: r.tracks.items.filter(Boolean).map(track), albums: r.albums ? r.albums.items.filter(Boolean).map(album) : [], playlists: r.playlists.items.filter(Boolean).map(list) };
