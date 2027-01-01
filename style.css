@@ -55,6 +55,8 @@ main{flex:1;position:relative}
 #like,#addto-open,#sleep-open{flex:none;width:60px;height:56px;display:flex;align-items:center;justify-content:center;position:relative}
 #addto-open,#sleep-open{color:rgba(255,255,255,.72)}
 #addto-open:disabled,#like:disabled{opacity:.35}
+#queue-open{flex:none;height:56px;padding:0 10px 0 6px;display:flex;align-items:center;font-size:17px;color:rgba(255,255,255,.85)}
+#queue-open svg{width:26px;height:26px;margin-right:6px}
 #sleep-open.on{color:var(--tint);width:76px}
 #sleep-open span{font-size:16px;font-weight:700;margin-left:4px}
 #volrow{display:flex;align-items:center;margin-top:1vh;padding-left:15px}
@@ -203,3 +205,5 @@ h2{font-size:28px;font-weight:700;letter-spacing:-.01em;margin:0 0 18px}
 @media (max-width:520px){.head small{display:none}.head h2{flex:1;font-size:21px;margin:0 10px 0 14px;overflow:hidden;text-overflow:ellipsis}.head .pill{padding:0 18px}}
 @media (orientation:portrait) and (max-width:520px){#quick{display:none}#side{max-width:33vh}#info{margin-top:2vh}#extras{margin-top:0}#volrow{margin-top:0}}
 @media (orientation:landscape) and (max-height:620px){#side{width:calc(92vh - 130px)}#seekrow{margin-top:1vh}#extras{margin-top:0}#volrow{margin-top:0}}
+@media (max-width:1100px){#like,#addto-open,#sleep-open{width:52px}#device{padding-left:8px}}
+@media (max-width:420px){#queue-open span{display:none}#queue-open{padding:0 10px}}

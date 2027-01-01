@@ -176,21 +176,24 @@
   }
 
   // Ask the player what is happening. Just after a tap, trust the tap: Spotify takes a moment to catch up.
+  let turn = 0;
   async function sync() {
     clearTimeout(timer);
-    const from = player, began = Date.now();
+    const from = player, began = Date.now(), mine = ++turn;
     if (player.demo || player.signedIn()) {
       try {
         const s = await player.state();
-        if (from !== player) return;
-        if (began >= holdUntil && !seeking) { sleepSong(s); S = s; syncedAt = Date.now(); checkVolume(); draw(); }
+        if (from !== player || mine !== turn) return; // a newer look is on its way
+        if (began >= holdUntil && !seeking && arrived(s)) { sleepSong(s); S = s; syncedAt = Date.now(); checkVolume(); draw(); }
         if (S && S.playing) { lastActive = Date.now(); if (!ambient() && !manual) idle(false); }
         offline = false;
       } catch (e) {
+        if (mine !== turn) return;
         if (e.code === 'login') { S = null; draw(); problem(e); return; }
         if (!offline) { offline = true; problem(e); }
       }
     }
+    clearTimeout(timer);
     if (!document.hidden) timer = setTimeout(sync, wait());
   }
   // Speakers can take a few seconds to report a new volume. Show what was asked for until then.
@@ -203,8 +206,28 @@
   // Spotify counts requests, so check gently: sooner at the end of a song, rarely on the clock screen.
   function wait() {
     if (player.demo) return 1000;
+    if (coming && !offline) return 1000;
     if (S && S.playing && !offline) return Math.min(5000, Math.max(1000, S.track.duration - progress() + 700));
     return $('idle').hidden ? 10000 : 30000;
+  }
+  // After picking a song, show it at once and look often until Spotify reports it too.
+  // Without a known song (next, a whole playlist) just look often until the song changes.
+  let coming = null;
+  function arrived(s) {
+    if (!coming) return true;
+    const c = coming, now = s && s.track, done = now && (c.song ? now.uri === c.song.uri || (now.title === c.song.title && now.uri !== c.old) : now.uri !== c.old);
+    if (done) { coming = null; return true; }
+    if (Date.now() < c.until) return !c.song;
+    coming = null;
+    if (c.song && now && now.uri === c.old) toast('Spotify did not start that song. Try it once more');
+    return true;
+  }
+  async function launch(run, song) {
+    const before = S;
+    if (!player.demo) coming = { song: song || null, old: S ? S.track.uri : '', until: Date.now() + 8000 };
+    const mine = coming, ok = await act(song && S ? { track: song, progress: 0, playing: true, liked: false } : null, run);
+    if (!ok && coming === mine) { coming = null; if (before) { S = before; syncedAt = Date.now(); draw(); } }
+    return ok;
   }
   async function act(change, run) {
     if (change && S) { S = Object.assign({}, S, { progress: progress() }, change); syncedAt = Date.now(); draw(); }
@@ -219,10 +242,10 @@
     return r;
   };
   const tile = (t, go) => el('button', 'tile', [el('i', '', img(t.mid || t.art)), el('b', '', t.title), el('small', '', t.sub || t.artist || '')], go);
-  async function playTrack(t) { if (await act(null, () => player.playTrack(t))) show('now'); }
-  async function playList(l) { if (await act(null, () => player.playContext(l.uri))) show('now'); }
+  async function playTrack(t) { if (await launch(() => player.playTrack(t), t)) show('now'); }
+  async function playList(l) { if (await launch(() => player.playContext(l.uri))) show('now'); }
   // Playing a song from the list carries on down the list
-  async function playFrom(ts) { if (await act(null, () => player.playTracks(ts.slice(0, 100)))) show('now'); }
+  async function playFrom(ts) { if (await launch(() => player.playTracks(ts.slice(0, 100)), ts[0])) show('now'); }
   async function shuffleLiked(total) {
     let ts;
     try { ts = (await player.liked(Math.floor(Math.random() * Math.max(1, total - 49)))).tracks; } catch (e) { return problem(e); }
@@ -258,10 +281,10 @@
   function artistTapped() { const l = S && S.track.artists; if (l && l.length) openArtist(l[0], l); }
   let opened = null, range = 'short_term', adding = false;
   function openList(l) { opened = { list: l, from: view }; show('open'); }
-  async function playIn(l, t) { if (await act(null, () => player.playContext(l.uri, { uri: t.uri }))) show('now'); }
+  async function playIn(l, t) { if (await launch(() => player.playContext(l.uri, { uri: t.uri }), t)) show('now'); }
   async function shuffleList(l, total) {
     const go = async () => { await player.playContext(l.uri, total > 1 ? { position: Math.floor(Math.random() * total) } : undefined); await player.shuffle(true); };
-    if (await act(null, go)) show('now');
+    if (await launch(go)) show('now');
   }
 
   // Four one-tap playlists on the main screen: the pinned ones, or your first four until you pin some
@@ -325,7 +348,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 14, DAY = 86400000;
+  const VERSION = 15, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -402,6 +425,7 @@
     const key = S ? S.context + S.track.uri : '', uri = S && keyOf(S.context);
     if (key === heard) return;
     heard = key;
+    if (view === 'queue') setTimeout(() => { if (view === 'queue' && heard === key) show('queue'); }, 1500);
     if (!uri || !seen(uri)) return;
     // Give Spotify a moment to swap in the new queue
     const look = () => heard === key && learn(uri).then(n => { if (n && view === 'open' && same(opened.list.uri, uri)) show('open'); }, () => {});
@@ -409,14 +433,14 @@
   }
   async function playSeen(l, t, list) {
     const go = () => player.playContext(l.uri, { uri: t.uri }).catch(e => { if (e.code === 'device' || e.code === 'login' || e.code === 'limit') throw e; return player.playTracks(list.slice(list.indexOf(t))); });
-    if (await act(null, go)) show('now');
+    if (await launch(go, t)) show('now');
   }
   async function spotifyList(l, head, pinButton) {
     const here = S && same(S.context, l.uri);
     let why = '';
     if (here) await learn(l.uri).catch(e => { why = e.message; });
     const ts = (seen(l.uri) || { tracks: [] }).tracks;
-    const begin = mixed => async () => { if (await act(null, async () => { await player.playContext(l.uri); if (mixed) await player.shuffle(true); })) toast('Playing ' + l.title); };
+    const begin = mixed => async () => { if (await launch(async () => { await player.playContext(l.uri); if (mixed) await player.shuffle(true); })) toast('Playing ' + l.title); };
     const bar = el('div', 'bar', [el('button', 'pill solid', here ? 'Start again' : 'Play', begin(false)), el('button', 'pill', 'Shuffle', begin(true)), pinButton]);
     return [head, bar, note(why ? 'Could not get the coming songs: ' + why : ts.length ? 'Songs found so far. Spotify only shares what is coming up in its own playlists, so this list grows as it plays.'
       : 'Press Play and the coming songs will appear here. Spotify does not share the full list of its own playlists with other apps.'),
@@ -610,8 +634,15 @@
         r.playlists.length ? el('h2', '', 'Playlists') : null, el('div', 'tiles', r.playlists.map(l => tile(l, () => openList(l))))];
     },
     async queue() {
-      const q = await player.queue();
-      return [el('h2', '', 'Up next'), q.length ? el('div', 'list', q.map(t => el('div', 'row', [img(t.thumb || t.art), el('span', '', [el('b', '', t.title), el('small', '', t.artist)])]))) : note('The queue is empty.')];
+      // Spotify repeats songs to fill a short queue, so show each one once
+      const seenIt = {}, q = (await player.queue()).filter(t => !seenIt[t.uri] && (seenIt[t.uri] = true)), at = S && S.track;
+      const jump = (t, i) => async () => {
+        const list = q.slice(i), ctx = S && /:(album|playlist):/.test(S.context || '') ? S.context : '';
+        const go = () => ctx ? player.playContext(ctx, { uri: t.uri }).catch(e => { if (e.code === 'device' || e.code === 'login' || e.code === 'limit') throw e; return player.playTracks(list); }) : player.playTracks(list);
+        if (await launch(go, t)) show('now');
+      };
+      const first = at ? row(at, null, () => show('now')) : null; if (first) first.classList.add('on');
+      return [at ? el('h2', '', 'Now playing') : null, first ? el('div', 'list', first) : null, el('h2', '', 'Next'), q.length ? el('div', 'list', q.map((t, i) => row(t, null, jump(t, i)))) : note('Nothing is queued after this song.')];
     },
     async devices() {
       const d = await player.devices();
@@ -714,16 +745,16 @@
 
   $('tabs').innerHTML = [['now', 'Now playing'], ['lyrics', 'Lyrics'], ['library', 'Library'], ['search', 'Search'], ['queue', 'Queue'], ['devices', 'Devices']].map(t => `<button id="tab-${t[0]}" data-view="${t[0]}" aria-label="${t[1]}">${icon(t[0])}</button>`).join('');
   ['shuffle', 'prev', 'next', 'repeat', 'like'].forEach(n => { $(n).innerHTML = icon(n); });
-  $('lprev').innerHTML = icon('prev'); $('lnext').innerHTML = icon('next'); $('tab-settings').innerHTML = icon('settings'); $('volicon').innerHTML = icon('volume'); $('addto-open').innerHTML = icon('add'); $('sleep-open').innerHTML = icon('sleep') + '<span></span>'; $('burst').innerHTML = icon('like'); $('device').innerHTML = icon('devices') + '<span></span>';
+  $('lprev').innerHTML = icon('prev'); $('lnext').innerHTML = icon('next'); $('tab-settings').innerHTML = icon('settings'); $('volicon').innerHTML = icon('volume'); $('addto-open').innerHTML = icon('add'); $('sleep-open').innerHTML = icon('sleep') + '<span></span>'; $('burst').innerHTML = icon('like'); $('queue-open').innerHTML = icon('queue') + '<span>Queue</span>'; $('device').innerHTML = icon('devices') + '<span></span>';
   document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
 
   $('artist').onclick = $('lartist').onclick = artistTapped;
   $('play').onclick = () => { const p = S && S.playing; act({ playing: !p }, () => setPlaying(!p)); };
   $('lplay').onclick = () => $('play').click(); $('lnext').onclick = () => $('next').click(); $('lprev').onclick = () => $('prev').click();
   ['pointerdown', 'touchmove', 'wheel'].forEach(n => $('lines').addEventListener(n, () => { freeUntil = Date.now() + 5000; $('lines').dataset.moved = ''; }, { passive: true }));
-  $('next').onclick = () => act(null, unless(() => player.next(), 'There is no next song. Pick a playlist to keep going'));
+  $('next').onclick = () => launch(unless(() => player.next(), 'There is no next song. Pick a playlist to keep going'));
   // With no previous song, start this one again, as Spotify itself does
-  $('prev').onclick = () => act(null, () => player.prev().catch(e => { if (e.code !== 'restricted') throw e; return player.seek(0); }));
+  $('prev').onclick = () => launch(() => player.prev().catch(e => { if (e.code !== 'restricted') throw e; return player.seek(0); }));
   $('shuffle').onclick = () => { const v = !(S && S.shuffle); act({ shuffle: v }, unless(() => player.shuffle(v), 'Shuffle is not available for what is playing')); };
   $('repeat').onclick = () => { const v = { off: 'context', context: 'track', track: 'off' }[S ? S.repeat : 'off']; act({ repeat: v }, unless(() => player.repeat(v), 'Repeat is not available for what is playing')); };
   const setLike = v => { const t = S.track; act({ liked: v }, () => player.like(t, v)).then(ok => { if (ok) toast(v ? 'Added to Liked Songs' : 'Removed from Liked Songs'); }); };

@@ -10,9 +10,16 @@ window.SpotifyPlayer = function (clientId) {
   const rand = () => b64(crypto.getRandomValues(new Uint8Array(48)));
   const fail = (code, msg) => Object.assign(new Error(msg || code), { code });
 
+  // Give up on a request that gets no answer, so the display can never wait for ever
+  async function get(url, opts) {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 10000);
+    try { return await fetch(url, Object.assign({ signal: stop.signal }, opts)); }
+    catch (e) { throw e.name === 'AbortError' ? fail('slow', 'Spotify is slow to answer. Trying again') : e; }
+    finally { clearTimeout(t); }
+  }
   async function token(params) {
     params.client_id = clientId;
-    const r = await fetch(AUTH + '/api/token', { method: 'POST', body: new URLSearchParams(params) });
+    const r = await get(AUTH + '/api/token', { method: 'POST', body: new URLSearchParams(params) });
     if (!r.ok) {
       // Only a rejected grant ends the login. Outages and Wi-Fi drops keep it.
       if (r.status === 400) { save(null); throw fail('login', 'Please sign in to Spotify again'); }
@@ -35,7 +42,7 @@ window.SpotifyPlayer = function (clientId) {
     const spot = method + path.split('?')[0], until = Math.max(blocked.all || 0, blocked[spot] || 0);
     if (Date.now() < until) throw fail('limit', limitText(until));
     if (Date.now() > tok.until) await refresh();
-    const r = await fetch(API + path, { method, headers: Object.assign({ Authorization: 'Bearer ' + tok.access }, body ? { 'Content-Type': 'application/json' } : {}), body: body && JSON.stringify(body) });
+    const r = await get(API + path, { method, headers: Object.assign({ Authorization: 'Bearer ' + tok.access }, body ? { 'Content-Type': 'application/json' } : {}), body: body && JSON.stringify(body) });
     if (r.status === 401 && !retried) { await refresh(); return call(method, path, body, true); }
     const text = await r.text();
     let j = null;
