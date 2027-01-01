@@ -63,6 +63,7 @@ window.Remote = (function () {
       await api.call('play', body.uris[0]);
       list = body.uris.slice(1); more();
     },
+    forget() { list = []; ahead = ''; },
     rest: () => (ahead ? [ahead] : []).concat(list)
   };
   // Loose songs have no playlist behind them, so keep exactly one song queued ahead

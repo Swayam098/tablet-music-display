@@ -279,7 +279,7 @@
   async function playList(l) { if (await launch(() => player.playContext(l.uri), null, { context: l.uri })) show('now'); }
   // Playing a song from the list carries on down the list
   let loose = [];
-  async function playFrom(ts) { loose = ts; if (await launch(() => player.playTracks(ts.slice(0, 100)), ts[0])) show('now'); }
+  async function playFrom(ts) { loose = ts; markAutoplay(); if (await launch(() => player.playTracks(ts.slice(0, 100)), ts[0])) show('now'); }
   async function shuffleLiked(total) {
     let ts;
     try { ts = (await player.liked(Math.floor(Math.random() * Math.max(1, total - 49)))).tracks; } catch (e) { return problem(e); }
@@ -287,6 +287,63 @@
     if (ts.length) playFrom(ts);
   }
   const note = s => el('p', 'note', s);
+
+  // The queue. Spotify shares only the next few songs, so the rest comes from the album, playlist or list being played.
+  let queueAt = 0, queueMost = 50, whole = { uri: '', tracks: [], total: 0, next: 0, done: true }, autoplay = null, autoTimer;
+  // Songs Spotify adds by itself after a loose list. Known from the start, so later additions must be somebody's
+  function markAutoplay() {
+    autoplay = null; clearTimeout(autoTimer);
+    if (window.Remote.takes()) autoTimer = setTimeout(() => player.queue().then(q => { const own = new Set(loose.map(t => t.uri)); autoplay = new Set(q.map(t => t.uri).filter(u => !own.has(u))); }, () => {}), 4000);
+  }
+  async function wholePage() {
+    const w = whole, m = w.uri.match(/:(album|playlist):([^:]+)$/);
+    const r = /:collection$/.test(w.uri) ? await player.liked(w.next) : await player.songs({ kind: m[1] + 's', id: m[2], uri: w.uri, art: S ? S.track.mid || S.track.art : '' }, w.next);
+    w.tracks = w.tracks.concat(r.tracks); w.total = r.total; w.next += 50; w.done = w.next >= r.total;
+  }
+  // Where Spotify's queue joins a known running order: [songs put in by hand before that point, place in the order]
+  function join(q, order) {
+    for (let j = 0; j < q.length; j++) {
+      const k = order.findIndex(t => t.uri === q[j].uri);
+      if (k >= 0 && (!order[k + 1] || (q[j + 1] ? q[j + 1].uri === order[k + 1].uri : j > 0 || q.length === 1))) return [j, k];
+    }
+    return null;
+  }
+  async function comingUp() {
+    const seenIt = {}, q = (await player.queue()).filter(t => !seenIt[t.uri] && (seenIt[t.uri] = true)), ctx = S && S.context || '';
+    const skipTo = i => () => launch(async () => { for (let n = 0; n <= i; n++) await player.next(); }, q[i]).then(ok => { if (ok) show('now'); });
+    const mine = (t, i) => ({ t, mine: true, go: skipTo(i) });
+    const loosely = (t, list) => ({ t, go: () => playFrom(list.slice(list.indexOf(t))) });
+    // A list started on this tablet's Spotify app: one song is queued ahead, and songs added by hand come after it
+    if (window.Remote.takes()) {
+      const own = window.Remote.rest().map(u => loose.find(t => t.uri === u)).filter(Boolean);
+      const p = own.length ? q.findIndex(t => t.uri === own[0].uri) : -1;
+      if (own.length && p < 0 && S && !coming && loose.every(t => t.uri !== S.track.uri)) window.Remote.forget(); // something else was started since
+      else if (own.length) {
+        const after = q.slice(p + 1), end = autoplay ? after.findIndex(t => autoplay.has(t.uri)) : -1;
+        const extra = end >= 0 ? after.slice(0, end) : !autoplay || autoplay.size === 0 || after.length <= 10 ? (autoplay ? after : []) : [];
+        const hand = q.slice(0, Math.max(p, 0)).concat(extra.filter(t => own.every(o => o.uri !== t.uri)));
+        return { list: q.slice(0, Math.max(p, 0)).map(t => mine(t, q.indexOf(t))).concat([loosely(own[0], own)], hand.slice(Math.max(p, 0)).map(t => mine(t, q.indexOf(t))), own.slice(1).map(t => loosely(t, own))) };
+      }
+    }
+    const raw = { list: q.map((t, i) => ({ t, go: skipTo(i) })) };
+    if (S && S.shuffle) return Object.assign(raw, { why: 'Shuffle is on, so only the songs Spotify has already chosen are shown.' });
+    if (/:(album|playlist):|:collection$/.test(ctx)) {
+      if (whole.uri !== ctx || Date.now() - whole.at > 300000) whole = { uri: ctx, at: Date.now(), tracks: [], total: 0, next: 0, done: false };
+      let hit = join(q, whole.tracks);
+      try { for (let n = 0; !hit && !whole.done && n < 10; n++) { await wholePage(); hit = join(q, whole.tracks); } } catch (e) {
+        if (e.code !== 'http404' && e.code !== 'http403') throw e;
+        whole.done = true;
+        return Object.assign(raw, { why: 'Spotify shares only the next songs of its own playlists.' });
+      }
+      if (!hit) return raw;
+      const play = /:collection$/.test(ctx) ? t => playFrom(whole.tracks.slice(whole.tracks.indexOf(t))) : t => playIn({ uri: ctx }, t);
+      // After the last song Spotify carries on with songs of its own choice
+      const after = whole.done ? q.map((t, i) => ({ t, go: skipTo(i) })).filter((x, i) => i > hit[0] && !whole.tracks.some(w => w.uri === x.t.uri)) : [];
+      return { full: true, list: q.slice(0, hit[0]).map(mine).concat(whole.tracks.slice(hit[1]).map(t => ({ t, go: () => play(t) })), after) };
+    }
+    const hit = join(q, loose);
+    return hit ? { list: q.slice(0, hit[0]).map(mine).concat(loose.slice(hit[1]).map(t => loosely(t, loose))) } : raw;
+  }
 
   // A list of songs that loads 50 more at a time
   function pages(first, load, play) {
@@ -450,7 +507,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 26, DAY = 86400000;
+  const VERSION = 27, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -744,16 +801,18 @@
         r.playlists.length ? el('h2', '', 'Playlists') : null, el('div', 'tiles', r.playlists.map(l => tile(l, () => openList(l))))];
     },
     async queue() {
-      // Spotify repeats songs to fill a short queue, so show each one once
-      const left = window.Remote.takes() ? window.Remote.rest() : [], own = left.map(u => loose.find(t => t.uri === u)).filter(Boolean);
-      const seenIt = {}, q = (own.length ? own : await player.queue()).filter(t => !seenIt[t.uri] && (seenIt[t.uri] = true)), at = S && S.track;
-      const jump = (t, i) => async () => {
-        const list = q.slice(i), ctx = S && /:(album|playlist):/.test(S.context || '') ? S.context : '';
-        const go = () => ctx ? player.playContext(ctx, { uri: t.uri }).catch(e => { if (e.code === 'device' || e.code === 'login' || e.code === 'limit') throw e; return player.playTracks(list); }) : player.playTracks(list);
-        if (await launch(go, t)) show('now');
-      };
+      const at = S && S.track, r = await comingUp();
+      queueAt = Date.now();
       const first = at ? row(at, null, () => show('now')) : null; if (first) first.classList.add('on');
-      return [at ? el('h2', '', 'Now playing') : null, first ? el('div', 'list', first) : null, el('h2', '', 'Next'), q.length ? el('div', 'list', q.map((t, i) => row(t, null, jump(t, i)))) : note('Nothing is queued after this song.')];
+      const line = (x, i) => row(x.mine ? Object.assign({}, x.t, { artist: x.t.artist + '  ·  Queued' }) : x.t, null, () => x.go(i));
+      const more = el('button', 'pill', 'Show more', async () => {
+        queueMost += 50;
+        if (r.list.length < queueMost && whole.uri && !whole.done) await wholePage().catch(problem);
+        show('queue');
+      });
+      more.hidden = r.list.length <= queueMost && (!r.full || whole.done || !whole.uri);
+      return [at ? el('h2', '', 'Now playing') : null, first ? el('div', 'list', first) : null, el('h2', '', 'Next'),
+        r.list.length ? el('div', 'list', r.list.slice(0, queueMost).map(line)) : note('Nothing is queued after this song.'), more, r.why ? note(r.why) : null];
     },
     async devices() {
       const inside = window.Here, all = await player.devices(), mine = !player.demo && !framed;
@@ -841,7 +900,7 @@
     if (v === 'lyrics') { loadLyrics(); $('lines').dataset.moved = ''; follow(); }
     if (!views[v]) return;
     const body = $(v).querySelector('.body');
-    if (!same) { body.textContent = ''; $(v).scrollTop = 0; }
+    if (!same) { body.textContent = ''; $(v).scrollTop = 0; if (v === 'queue') queueMost = 50; }
     let kids;
     try { kids = await views[v](); } catch (e) {
       if (mine !== ticket) return;
@@ -865,6 +924,8 @@
     if (!$('idle').hidden) idleBar();
     if (S && S.playing && !seeking && view === 'now') drawSeek(progress());
     if (S && S.volume == null && view === 'now' && !sliding) drawVolume(); // follow the tablet's own buttons
+    // Songs added from a phone should turn up while the queue is open
+    if (view === 'queue' && Date.now() - queueAt > 10000 && Date.now() - lastTouch > 4000 && !document.hidden) { queueAt = Date.now(); show('queue'); }
     sleepTick();
   }
 
