@@ -1,11 +1,12 @@
 #!/bin/sh
 # Builds ../music-display.apk. Needs: aapt apksigner zipalign dalvik-exchange android-sdk-platform-23 (Ubuntu packages),
-# ANDROID_JAR = an Android 9 android.jar to compile against, KEYSTORE and KEYPASS = the signing key.
+# APPREMOTE_JAR = classes.jar of the app-remote .aar in github.com/spotify/android-sdk (Apache 2.0), without its mappers/jackson folder,
+# GSON_JAR = gson 2.8.9 (Apache 2.0), ANDROID_JAR = an Android 9 android.jar to compile against, KEYSTORE and KEYPASS = the signing key.
 set -e
 cd "$(dirname "$0")"; out=$(mktemp -d)
-javac -nowarn --release 8 -classpath "$ANDROID_JAR" -d "$out/classes" $(find src -name '*.java')
+javac -nowarn --release 8 -classpath "$ANDROID_JAR:$APPREMOTE_JAR:$GSON_JAR" -d "$out/classes" $(find src -name '*.java')
 aapt package -f -M AndroidManifest.xml -S res -I /usr/lib/android-sdk/platforms/android-23/android.jar -F "$out/raw.apk"
-dalvik-exchange --dex --min-sdk-version=22 --output="$out/classes.dex" "$out/classes"
+dalvik-exchange --dex --min-sdk-version=26 --output="$out/classes.dex" "$out/classes" "$APPREMOTE_JAR" "$GSON_JAR"
 (cd "$out" && aapt add raw.apk classes.dex >/dev/null)
 zipalign -f 4 "$out/raw.apk" "$out/aligned.apk"
 apksigner sign --ks "$KEYSTORE" --ks-pass "env:KEYPASS" --out ../music-display.apk "$out/aligned.apk"

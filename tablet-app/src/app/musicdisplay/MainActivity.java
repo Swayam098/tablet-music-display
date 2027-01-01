@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler();
     private final Runnable retry = new Runnable() { @Override public void run() { if (web != null) web.loadUrl(HOME); } };
     WebView web;
+    TabletSpotify spotify;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -46,6 +47,8 @@ public class MainActivity extends Activity {
         s.setUserAgentString(plainAgent(s.getUserAgentString()));
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true); // Spotify's player runs in a frame of its own
         web.addJavascriptInterface(new Volume((AudioManager) getSystemService(Context.AUDIO_SERVICE)), "tabletVolume");
+        spotify = new TabletSpotify(this, web);
+        web.addJavascriptInterface(spotify, "tabletSpotify");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
         setContentView(web);
@@ -77,6 +80,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         handler.removeCallbacks(retry);
+        if (spotify != null) spotify.close();
         if (web != null) { web.destroy(); web = null; }
         super.onDestroy();
     }
@@ -125,7 +129,7 @@ public class MainActivity extends Activity {
     static class Volume {
         private final AudioManager audio;
         Volume(AudioManager a) { audio = a; }
-        @JavascriptInterface public int appVersion() { return 4; }
+        @JavascriptInterface public int appVersion() { return 5; }
         @JavascriptInterface public String protection() { return Protection.status; }
         @JavascriptInterface public String lastErrors() {
             StringBuilder b = new StringBuilder();

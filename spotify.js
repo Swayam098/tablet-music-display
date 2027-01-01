@@ -86,7 +86,9 @@ window.SpotifyPlayer = function (clientId) {
       try { return await run(); } catch (e) { if (e.code !== 'http404') throw e; if (!ms) throw fail('lost', 'Spotify cannot find this app’s player'); await new Promise(r => setTimeout(r, ms)); }
     }
   };
-  const begin = async body => {
+  const begin = async full => {
+    if (window.Remote.takes()) return window.Remote.begin(full);
+    const o = full.offset, body = o ? Object.assign({}, full, { offset: o.uri ? { uri: o.uri } : { position: o.position } }) : full;
     deviceId = deviceId || window.Here.id();
     if (!deviceId) return call('PUT', '/me/player/play', body);
     if (deviceId === window.Here.id()) return settle(() => call('PUT', '/me/player/play?device_id=' + E(deviceId), body));
@@ -134,7 +136,7 @@ window.SpotifyPlayer = function (clientId) {
       deviceId = d.id || '';
       return { context: s.context ? s.context.uri : '', playing: s.is_playing, progress: s.progress_ms || 0, track: t, shuffle: s.shuffle_state, repeat: s.repeat_state, liked: likes[t.uri], device: d.name || 'Choose a device', type: d.type || '', no: (s.actions && s.actions.disallows) || {}, volume: d.supports_volume === false ? null : d.volume_percent };
     },
-    play: () => put('/me/player/play'), pause: () => put('/me/player/pause'),
+    play: () => window.Remote.takes() ? window.Remote.call('resume') : put('/me/player/play'), pause: () => put('/me/player/pause'),
     next: () => call('POST', '/me/player/next'), prev: () => call('POST', '/me/player/previous'),
     seek: ms => put('/me/player/seek?position_ms=' + Math.round(ms)),
     shuffle: v => put('/me/player/shuffle?state=' + v), repeat: v => put('/me/player/repeat?state=' + v),
@@ -170,7 +172,9 @@ window.SpotifyPlayer = function (clientId) {
     songs: async (l, offset) => {
       const r = await call('GET', '/' + l.kind + '/' + E(l.id) + (l.kind === 'albums' ? '/tracks' : '/items') + '?limit=50&offset=' + offset);
       const ts = l.kind === 'albums' ? r.items : r.items.map(x => x.is_local ? null : x.item || x.track);
-      return { total: r.total, tracks: ts.filter(t => t && t.uri).map(t => l.kind === 'albums' ? Object.assign(track(t), { art: l.art, thumb: l.art, mid: l.art }) : track(t)) };
+      // Remember each song's place: the tablet's Spotify app starts an album or playlist by position
+      const place = new Map(ts.map((t, i) => [t, offset + i]));
+      return { total: r.total, tracks: ts.filter(t => t && t.uri).map(t => Object.assign(l.kind === 'albums' ? Object.assign(track(t), { art: l.art, thumb: l.art, mid: l.art }) : track(t), { at: place.get(t) })) };
     },
     artist: a => keep('artist ' + a.id, async () => {
       const r = await Promise.all([call('GET', '/artists/' + E(a.id)), call('GET', '/artists/' + E(a.id) + '/albums?include_groups=album,single&limit=10'), call('GET', '/artists/' + E(a.id) + '/albums?include_groups=album,single&limit=10&offset=10')]);

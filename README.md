@@ -24,5 +24,6 @@ Other Spotify accounts must be added under User Management in the dashboard (up 
 - `facts.js`: tempo and key from ReccoBeats
 - `here.js`: optional, plays music in the page itself with Spotify's Web Playback SDK
 - `soundtest.js`: checks protected sound, for the problem page
+- `remote.js`: drives the tablet's Spotify app through the tablet app, which uses Spotify's App Remote kit and Gson (both Apache 2.0)
 - `demo.js`: sample songs
 - `config.js`: your Client ID

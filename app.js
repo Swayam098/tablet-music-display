@@ -250,8 +250,9 @@
     } catch (e) { pickNote(c, HOW[c.step] + ' failed, ' + e.message); }
   }
   async function launch(run, song, more) {
-    const before = S, o = more || {}, pauseFirst = !player.demo && !o.once && S && S.playing && read('route', {})[S.device] === 1;
-    if (!player.demo) coming = { song: song || null, context: o.context, old: S ? S.track.uri : '', run: o.once ? null : run, step: pauseFirst ? 1 : 0, at: Date.now(), next: Date.now() + 4500, until: Date.now() + (o.once ? 8000 : song ? 16000 : 11000) };
+    const local = !player.demo && window.Remote.takes(); // the tablet's Spotify app answers for itself, so no second tries
+    const before = S, o = Object.assign({}, more, local ? { once: true } : {}), pauseFirst = !player.demo && !o.once && S && S.playing && read('route', {})[S.device] === 1;
+    if (!player.demo) coming = { song: song || null, context: o.context, old: S ? S.track.uri : '', run: o.once ? null : run, step: pauseFirst ? 1 : 0, at: Date.now(), next: Date.now() + 4500, until: Date.now() + (local ? 15000 : o.once ? 8000 : song ? 16000 : 11000) };
     const mine = coming, go = pauseFirst ? async () => { await player.pause().catch(() => {}); await rest(400); if (coming === mine) await run(); } : run;
     const ok = await act(song && S ? { track: song, progress: 0, playing: true, liked: false } : null, go);
     if (!ok && coming === mine) { coming = null; if (before) { S = before; syncedAt = Date.now(); draw(); } }
@@ -273,7 +274,8 @@
   async function playTrack(t) { if (await launch(() => player.playTrack(t), t)) show('now'); }
   async function playList(l) { if (await launch(() => player.playContext(l.uri), null, { context: l.uri })) show('now'); }
   // Playing a song from the list carries on down the list
-  async function playFrom(ts) { if (await launch(() => player.playTracks(ts.slice(0, 100)), ts[0])) show('now'); }
+  let loose = [];
+  async function playFrom(ts) { loose = ts; if (await launch(() => player.playTracks(ts.slice(0, 100)), ts[0])) show('now'); }
   async function shuffleLiked(total) {
     let ts;
     try { ts = (await player.liked(Math.floor(Math.random() * Math.max(1, total - 49)))).tracks; } catch (e) { return problem(e); }
@@ -315,7 +317,25 @@
     return ok;
   }
   // Picked in the list of devices: switch it on if needed, then move the music here
+  // This tablet's own Spotify app, driven directly
+  window.Remote.here = () => !S || !S.device || playsHere();
+  let soon;
+  window.Remote.changed = uri => {
+    if (coming && coming.song && coming.song.uri === uri) { pickNote(coming, 'started on the tablet'); coming.until = Math.max(coming.until, Date.now() + 12000); }
+    clearTimeout(soon); soon = setTimeout(sync, 700);
+  };
+  async function useTablet() {
+    coming = null;
+    try {
+      toast('Connecting to Spotify on this tablet…');
+      await window.Remote.start(true);
+      if (S && !playsHere()) await window.Remote.call('here');
+      clearTimeout(timer); timer = setTimeout(sync, 1000);
+      toast('Connected. Music plays on this tablet'); show('now');
+    } catch (e) { problem(e); }
+  }
   function useInside() {
+    if (window.Remote.available()) return useTablet();
     if (oldApp()) return toast('Install the newest Music Display app first');
     store.set('inside', 'on'); window.Here.wake();
     if (!player.has('streaming')) { toast('Spotify needs your OK for this'); return spotify.login().catch(problem); }
@@ -324,7 +344,7 @@
     if (!window.Here.on()) playInside(); // already on its way: just wait for it
   }
   function playInside() {
-    if (framed || player.demo || store.get('inside', 'off') !== 'on' || !player.has('streaming')) return;
+    if (framed || player.demo || window.tabletVolume || store.get('inside', 'off') !== 'on' || !player.has('streaming')) return;
     window.Here.start(() => spotify.key(), {
       ready(id) {
         // Take over from this tablet's Spotify app, or if nothing plays. Leave other speakers alone
@@ -341,7 +361,7 @@
       }
     }).catch(problem);
   }
-  const oldApp = () => !!window.tabletVolume && (typeof window.tabletVolume.appVersion !== 'function' || window.tabletVolume.appVersion() < 4);
+  const oldApp = () => !!window.tabletVolume && (typeof window.tabletVolume.appVersion !== 'function' || window.tabletVolume.appVersion() < 5);
   const permission = why => [note(why), el('button', 'pill solid', 'Allow in Spotify', () => spotify.login().catch(problem))];
   // Artist page
   let singer = null;
@@ -356,7 +376,7 @@
   function artistTapped() { const l = S && S.track.artists; if (l && l.length) openArtist(l[0], l); }
   let opened = null, range = 'short_term', adding = false;
   function openList(l) { opened = { list: l, from: view }; show('open'); }
-  async function playIn(l, t) { if (await launch(() => player.playContext(l.uri, { uri: t.uri }), t)) show('now'); }
+  async function playIn(l, t) { if (await launch(() => player.playContext(l.uri, { uri: t.uri, at: t.at }), t)) show('now'); }
   async function shuffleList(l, total) {
     const go = async () => { await player.playContext(l.uri, total > 1 ? { position: Math.floor(Math.random() * total) } : undefined); await player.shuffle(true); };
     if (await launch(go, null, { context: l.uri })) show('now');
@@ -425,7 +445,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 22, DAY = 86400000;
+  const VERSION = 23, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -610,6 +630,7 @@
         });
         if (opened) add('Last playlist', opened.list.title + ', ' + (codes ? opened.list.uri + ', ' : '') + (seen(opened.list.uri) ? 'Spotify’s own, ' + seen(opened.list.uri).tracks.length + ' songs found' : 'normal'));
         add('Play in this app', store.get('inside', 'off') === 'on' ? window.Here.status() : 'off' + (store.get('inside-why', '') ? ', stopped ' + store.get('inside-why', '') : '')); if (window.tabletVolume) add('Tablet app', (window.tabletVolume.appVersion ? window.tabletVolume.appVersion() : 1) + (oldApp() ? ', a newer one is ready to install' : ''));
+        if (window.Remote.available()) { add('Spotify on tablet', window.Remote.enabled() ? window.Remote.status() : 'not set up'); window.Remote.log.forEach(t => add('Tablet player', t)); }
         if (window.Here.id()) await line('Spotify sees', async () => { const d = await player.devices(); return (d.some(x => x.id === window.Here.id()) ? 'this app' : 'NOT this app') + (d.length ? '; all: ' + d.map(x => x.name).join(', ') : ''); });
         if (!framed) { if (window.tabletVolume && window.tabletVolume.protection) add('Sound certificate', window.tabletVolume.protection()); add('Sound test', await window.SoundTest()); }
         window.Here.log.forEach(t => add('Player', t));
@@ -718,7 +739,8 @@
     },
     async queue() {
       // Spotify repeats songs to fill a short queue, so show each one once
-      const seenIt = {}, q = (await player.queue()).filter(t => !seenIt[t.uri] && (seenIt[t.uri] = true)), at = S && S.track;
+      const left = window.Remote.takes() ? window.Remote.rest() : [], own = left.map(u => loose.find(t => t.uri === u)).filter(Boolean);
+      const seenIt = {}, q = (own.length ? own : await player.queue()).filter(t => !seenIt[t.uri] && (seenIt[t.uri] = true)), at = S && S.track;
       const jump = (t, i) => async () => {
         const list = q.slice(i), ctx = S && /:(album|playlist):/.test(S.context || '') ? S.context : '';
         const go = () => ctx ? player.playContext(ctx, { uri: t.uri }).catch(e => { if (e.code === 'device' || e.code === 'login' || e.code === 'limit') throw e; return player.playTracks(list); }) : player.playTracks(list);
@@ -730,11 +752,13 @@
     async devices() {
       const inside = window.Here, all = await player.devices(), mine = !player.demo && !framed;
       // Spotify keeps listing players that have gone. Of those with our name, only this one is real
-      const d = mine ? all.filter(x => x.name !== inside.NAME) : all;
-      if (mine) d.unshift({ id: 'inside', name: 'This app (' + inside.NAME + ')', type: 'Speaker', active: !!(inside.id() && all.some(x => x.id === inside.id() && x.active)), here: true });
+      const near = mine && window.Remote.available(), isTablet = x => x.type === 'Tablet' || (S && x.name === S.device && playsHere());
+      const d = mine ? all.filter(x => x.name !== inside.NAME && !(near && isTablet(x))) : all;
+      if (near) d.unshift({ id: 'tablet', name: 'This tablet', type: 'Speaker', active: all.some(x => x.active && isTablet(x)), here: true });
+      else if (mine) d.unshift({ id: 'inside', name: 'This app (' + inside.NAME + ')', type: 'Speaker', active: !!(inside.id() && all.some(x => x.id === inside.id() && x.active)), here: true });
       return [el('h2', '', 'Play on'), d.length ? el('div', 'list', d.map(x => {
         const i = el('span', 'ico', []); i.innerHTML = icon(x.type);
-        const b = el('button', 'main', [i, el('span', '', [el('b', '', x.name), el('small', '', x.active ? 'Playing here' : 'Tap to switch')])], async () => { if (x.here) return useInside(); if (await act({ device: x.name }, () => player.transfer(x.id))) show('now'); });
+        const b = el('button', 'main', [i, el('span', '', [el('b', '', x.name), el('small', '', x.active ? 'Playing here' : 'Tap to switch')])], async () => { if (x.here) return useInside(); coming = null; if (await act({ device: x.name }, () => player.transfer(x.id))) show('now'); });
         return el('div', 'row' + (x.active ? ' on' : ''), b);
       })) : note('No devices found. Open Spotify on your phone, computer or speaker, then tap Refresh.'), el('button', 'pill', 'Refresh', () => show('devices'))];
     },
@@ -770,7 +794,9 @@
         town.addEventListener('keydown', e => { if (e.key === 'Enter') look(); });
         out.push(el('div', 'set', [el('span', '', ['Weather on clock', el('small', '', 'Weather data by Open-Meteo.com')])]), el('div', 'find', [town, el('button', 'pill', 'Find', look)]), found);
       }
-      if (inn) {
+      if (inn && window.Remote.available()) {
+        out.push(set('Spotify on this tablet', window.Remote.enabled() ? 'Plays the songs you pick. Now: ' + window.Remote.status() : 'Connect once, so the songs you pick play on this tablet', window.Remote.enabled() ? 'Reconnect' : 'Connect', useTablet));
+      } else if (inn) {
         const on = store.get('inside', 'off') === 'on';
         out.push(set('Play music in this app', oldApp() ? 'Install the newest Music Display app first' : on ? 'The tablet’s Spotify app is not needed. Now: ' + window.Here.status() : 'Turn on if the tablet’s Spotify app ignores the songs you pick', on ? 'On' : 'Off', () => {
           if (oldApp()) return toast('Install the newest Music Display app first');
@@ -890,6 +916,7 @@
   function awake() { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); }
 
   async function start() {
+    if (window.Remote.enabled()) window.Remote.start(false).catch(() => {}); // wakes the Spotify app too
     show('now'); tick(); setInterval(tick, 1000); setInterval(follow, 250); awake();
     if (clientId && !framed) {
       spotify = window.SpotifyPlayer(clientId);
