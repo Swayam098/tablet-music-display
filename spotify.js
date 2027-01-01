@@ -1,7 +1,7 @@
 // Talks to Spotify from the browser. Signs in with PKCE, so no secret is stored anywhere.
 window.SpotifyPlayer = function (clientId) {
   const API = 'https://api.spotify.com/v1', AUTH = 'https://accounts.spotify.com', KEY = 'spotify-display';
-  const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative user-library-read user-library-modify';
+  const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-recently-played playlist-read-private playlist-read-collaborative user-library-read user-library-modify';
   const redirect = location.origin + location.pathname.replace(/index\.html$/, '');
   let tok = JSON.parse(localStorage.getItem(KEY) || 'null'), refreshing = null, blocked = {};
   const save = t => { tok = t; t ? localStorage.setItem(KEY, JSON.stringify(t)) : localStorage.removeItem(KEY); };
