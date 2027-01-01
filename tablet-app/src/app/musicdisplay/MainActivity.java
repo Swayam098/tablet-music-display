@@ -8,8 +8,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -35,8 +38,11 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(100);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true); // Spotify's player runs in a frame of its own
         web.addJavascriptInterface(new Volume((AudioManager) getSystemService(Context.AUDIO_SERVICE)), "tabletVolume");
         web.setWebViewClient(new Client());
+        web.setWebChromeClient(new Chrome());
         setContentView(web);
         web.loadUrl(HOME);
     }
@@ -48,8 +54,6 @@ public class MainActivity extends Activity {
             | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
-    @Override protected void onPause() { web.onPause(); super.onPause(); }
     @Override protected void onDestroy() {
         handler.removeCallbacks(retry);
         if (web != null) { web.destroy(); web = null; }
@@ -57,6 +61,19 @@ public class MainActivity extends Activity {
     }
     /** Back steps out of the Spotify sign-in pages, and otherwise does nothing. */
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); }
+
+    /** Protected playback, for the display page and Spotify's player only. Camera, microphone and the rest stay refused. */
+    static class Chrome extends WebChromeClient {
+        static boolean allowed(String host, String resource) {
+            return PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(resource) && ("swayam098.github.io".equals(host) || "sdk.scdn.co".equals(host));
+        }
+        @Override public void onPermissionRequest(PermissionRequest r) {
+            for (String res : r.getResources()) {
+                if (allowed(r.getOrigin().getHost(), res)) { r.grant(new String[] { res }); return; }
+            }
+            r.deny();
+        }
+    }
 
     private class Client extends WebViewClient {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest r) {
@@ -75,10 +92,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** All that the web page can reach: the media volume, from 0 to 100. */
+    /** All that the web page can reach: this app's version, and the media volume from 0 to 100. */
     static class Volume {
         private final AudioManager audio;
         Volume(AudioManager a) { audio = a; }
+        @JavascriptInterface public int appVersion() { return 2; }
         @JavascriptInterface public int getAudioVolume(int stream) {
             return Math.round(100f * audio.getStreamVolume(AudioManager.STREAM_MUSIC) / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         }
