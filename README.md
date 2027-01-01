@@ -14,7 +14,7 @@ Spotify sign-ins last 6 months. After that the tablet asks you to sign in again.
 Other Spotify accounts must be added under User Management in the dashboard (up to 5), or Spotify answers with error 403.
 
 ## Tablet app
-**[Download Music Display 2.1 (APK)](https://github.com/Swayam098/tablet-music-display/releases/download/v2.1/music-display.apk)**, or see [all releases](https://github.com/Swayam098/tablet-music-display/releases).
+**[Download Music Display 2.1 (APK)](https://github.com/Swayam098/tablet-music-display/raw/main/music-display.apk)**
 
 It shows the page full screen, keeps the screen on, opens at startup, lets the volume slider work, and plays the songs you pick through the tablet's own Spotify app. Made for a Fire HD 8 (8th generation) and needs Android 8 or newer.
 
