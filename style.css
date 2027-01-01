@@ -34,7 +34,8 @@ main{flex:1;position:relative}
 #art{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;transition:transform .2s;-webkit-user-drag:none;border-radius:10px;background:var(--deep);box-shadow:0 18px 50px rgba(0,0,0,.35)}
 #info{flex:1;margin-left:4vw}
 #title{font-size:44px;font-size:calc(20px + 3vw);line-height:1.08;font-weight:700;letter-spacing:-.015em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;padding-bottom:.08em}
-#artist{font-size:calc(14px + .9vw);color:rgba(255,255,255,.78);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#artist{display:block;max-width:100%;text-align:left;padding:6px 0;font-size:calc(14px + .9vw);color:rgba(255,255,255,.78);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#facts{min-height:24px;font-size:17px;line-height:24px;color:var(--tint);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #seekrow{margin-top:5vh}
 #times{display:flex;justify-content:space-between;font-size:16px;color:rgba(255,255,255,.78);font-variant-numeric:tabular-nums}
 #controls{display:flex;align-items:center;justify-content:space-between;margin-top:2.5vh}
@@ -77,9 +78,9 @@ input[type=range]{touch-action:none}
 #lyrics{display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
 #lyrics header{flex:none;display:flex;align-items:center;padding-bottom:12px}
 #lyrics header div{flex:1}
-#lyrics header b,#lyrics header small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lyrics header b,#lartist{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #lyrics header b{font-size:20px;font-weight:600}
-#lyrics header small{font-size:16px;color:rgba(255,255,255,.78)}
+#lyrics header #lartist{width:auto;height:auto;max-width:100%;margin:0;padding:4px 0;text-align:left;font-size:16px;color:rgba(255,255,255,.78)}
 #lart{width:60px;height:60px;border-radius:6px;margin-right:16px;object-fit:cover}
 #lyrics header button{flex:none;width:60px;height:60px;display:flex;align-items:center;justify-content:center;margin-left:8px}
 #lyrics header svg{width:38px;height:38px}
@@ -92,8 +93,12 @@ input[type=range]{touch-action:none}
 #lines.plain p{font-size:calc(14px + 1.100vw);line-height:1.5}
 .facts{font-size:17px;line-height:1.6;max-width:44em;margin:0 0 20px;padding:0;list-style:none;overflow-wrap:anywhere}
 .facts b{display:inline-block;min-width:11em;font-weight:600}
+.who{display:flex;align-items:center;margin-bottom:14px}
+.who img{flex:none;width:150px;height:150px;border-radius:50%;object-fit:cover;margin-right:26px}
+.who h2{font-size:40px;line-height:1.1;margin:0 0 16px}
+.who .bar{margin:0}
 h2{font-size:28px;font-weight:700;letter-spacing:-.01em;margin:0 0 18px}
-.tiles+h2,.list+h2,.note+h2,.find+h2{margin-top:36px}
+.tiles+h2,.list+h2,.note+h2,.find+h2,.pill+h2{margin-top:36px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));grid-gap:24px 20px}
 .tile{text-align:left;display:block}
 .tile i{display:block;position:relative;padding-top:100%;border-radius:8px;overflow:hidden;background:var(--deep)}

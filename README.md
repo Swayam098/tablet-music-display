@@ -21,5 +21,6 @@ Other Spotify accounts must be added under User Management in the dashboard (up 
 - `spotify.js`: sign-in and Spotify calls
 - `lyrics.js`: lyrics from LRCLIB (lrclib.net), a free community database
 - `weather.js`: weather for the clock screen from Open-Meteo.com
+- `facts.js`: tempo and key from ReccoBeats
 - `demo.js`: sample songs
 - `config.js`: your Client ID

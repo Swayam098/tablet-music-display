@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Only this site's own scripts run, and data goes only to Spotify, LRCLIB and Open-Meteo -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src https://api.spotify.com https://accounts.spotify.com https://lrclib.net https://api.open-meteo.com https://geocoding-api.open-meteo.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<!-- Only this site's own scripts run, and data goes only to Spotify, LRCLIB, Open-Meteo and ReccoBeats -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src https://api.spotify.com https://accounts.spotify.com https://lrclib.net https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.reccobeats.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Spotify tablet display</title>
 <meta name="claude:search" content="A full-screen music remote for an old tablet, laid out like a car display. Shows large album art with big play, skip, shuffle and like buttons, plus lyrics that follow the song, library, search, queue and speaker screens, a sleep timer, and a dim clock with weather when idle. The background takes its colour from the album art. Runs with sample songs until Spotify is connected.">
@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#101010">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 <nav id="rail" aria-label="Screens">
@@ -23,7 +23,7 @@
   <section id="now" class="view">
     <div id="side"><div id="cover"><img id="art" alt="" draggable="false"><div id="burst"></div></div><div id="quick"></div></div>
     <div id="info">
-      <div id="words"><h1 id="title"></h1><p id="artist"></p></div>
+      <div id="words"><h1 id="title"></h1><button id="artist"></button><p id="facts"></p></div>
       <div id="seekrow">
         <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position in song">
         <div id="times"><span id="elapsed"></span><span id="total"></span></div>
@@ -50,7 +50,7 @@
   </section>
   <section id="lyrics" class="view" hidden>
     <header>
-      <img id="lart" alt=""><div><b id="ltitle"></b><small id="lartist"></small></div>
+      <img id="lart" alt=""><div><b id="ltitle"></b><button id="lartist"></button></div>
       <button id="lprev" aria-label="Previous"></button>
       <button id="lplay" aria-label="Play"></button>
       <button id="lnext" aria-label="Next"></button>
@@ -61,6 +61,7 @@
   <section id="liked" class="view" hidden><div class="body"></div></section>
   <section id="check" class="view" hidden><div class="body"></div></section>
   <section id="open" class="view" hidden><div class="body"></div></section>
+  <section id="singer" class="view" hidden><div class="body"></div></section>
   <section id="top" class="view" hidden><div class="body"></div></section>
   <section id="addto" class="view" hidden><div class="body"></div></section>
   <section id="sleep" class="view" hidden><div class="body"></div></section>
@@ -89,11 +90,12 @@
   </div>
 </div>
 <div id="dim"></div>
-<script src="config.js?v=13"></script>
-<script src="demo.js?v=13"></script>
-<script src="spotify.js?v=13"></script>
-<script src="lyrics.js?v=13"></script>
-<script src="weather.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="config.js?v=14"></script>
+<script src="demo.js?v=14"></script>
+<script src="spotify.js?v=14"></script>
+<script src="lyrics.js?v=14"></script>
+<script src="weather.js?v=14"></script>
+<script src="facts.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

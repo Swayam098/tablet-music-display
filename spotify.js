@@ -62,13 +62,14 @@ window.SpotifyPlayer = function (clientId) {
   const mid = imgs => imgs && imgs.length ? imgs[imgs.length > 1 ? 1 : 0].url : ''; // about 300px, light on old tablets
   const track = t => {
     const imgs = (t.album || t.show || t).images;
-    return { id: t.id, uri: t.uri, title: t.name, lead: t.artists && t.artists[0] ? t.artists[0].name : '', artist: t.artists ? t.artists.map(a => a.name).join(', ') : (t.show ? t.show.name : ''), album: t.album ? t.album.name : '', art: pic(imgs), thumb: pic(imgs, true), mid: mid(imgs), duration: t.duration_ms };
+    return { id: t.id, uri: t.uri, title: t.name, artists: (t.artists || []).filter(a => a.id).map(a => ({ id: a.id, name: a.name })), lead: t.artists && t.artists[0] ? t.artists[0].name : '', artist: t.artists ? t.artists.map(a => a.name).join(', ') : (t.show ? t.show.name : ''), album: t.album ? t.album.name : '', art: pic(imgs), thumb: pic(imgs, true), mid: mid(imgs), duration: t.duration_ms };
   };
   const list = p => {
     const n = (p.items || p.tracks || {}).total;
     return { id: p.id, uri: p.uri, kind: 'playlists', own: p.owner && p.owner.id, shared: p.collaborative, title: p.name, sub: n == null ? 'Playlist' : n + ' songs', art: mid(p.images) };
   };
   const album = a => ({ id: a.id, uri: a.uri, kind: 'albums', title: a.name, sub: (a.artists || []).map(x => x.name).join(', '), art: mid(a.images) });
+  const person = a => ({ id: a.id, name: a.name, uri: a.uri, title: a.name, sub: 'Artist', art: mid(a.images) });
   const E = encodeURIComponent, likes = {};
   const history50 = () => keep('recent', async () => (await call('GET', '/me/player/recently-played?limit=50')).items.filter(x => x.track));
   const put = (p, b) => call('PUT', p, b);
@@ -128,8 +129,8 @@ window.SpotifyPlayer = function (clientId) {
       return Object.assign(list(p), { sub: 'Made by Spotify' });
     },
     async search(q) {
-      const r = await call('GET', '/search?type=track,album,playlist&limit=10&q=' + E(q));
-      return { tracks: r.tracks.items.filter(Boolean).map(track), albums: r.albums ? r.albums.items.filter(Boolean).map(album) : [], playlists: r.playlists.items.filter(Boolean).map(list) };
+      const r = await call('GET', '/search?type=track,artist,album,playlist&limit=10&q=' + E(q));
+      return { tracks: r.tracks.items.filter(Boolean).map(track), artists: r.artists ? r.artists.items.filter(Boolean).slice(0, 5).map(person) : [], albums: r.albums ? r.albums.items.filter(Boolean).map(album) : [], playlists: r.playlists.items.filter(Boolean).map(list) };
     },
     async devices() { return (await call('GET', '/me/player/devices')).devices.filter(d => d.id && !d.is_restricted).map(d => ({ id: d.id, name: d.name, type: d.type, active: d.is_active })); },
     transfer: id => put('/me/player', { device_ids: [id] }),
@@ -140,10 +141,20 @@ window.SpotifyPlayer = function (clientId) {
       const ts = l.kind === 'albums' ? r.items : r.items.map(x => x.is_local ? null : x.item || x.track);
       return { total: r.total, tracks: ts.filter(t => t && t.uri).map(t => l.kind === 'albums' ? Object.assign(track(t), { art: l.art, thumb: l.art, mid: l.art }) : track(t)) };
     },
+    artist: a => keep('artist ' + a.id, async () => {
+      const r = await Promise.all([call('GET', '/artists/' + E(a.id)), call('GET', '/artists/' + E(a.id) + '/albums?include_groups=album,single&limit=10'), call('GET', '/artists/' + E(a.id) + '/albums?include_groups=album,single&limit=10&offset=10')]);
+      return Object.assign(person(r[0]), { albums: r[1].items.concat(r[2].items).filter(Boolean).map(album) });
+    }),
+    // Spotify no longer gives apps an artist's top songs, so search by name, keeping only that exact artist
+    artistSongs: (a, offset) => keep('songs ' + a.id + offset, async () => {
+      const pages = await Promise.all([0, 10, 20].map(n => call('GET', '/search?type=track&limit=10&offset=' + (offset + n) + '&q=' + E('artist:"' + a.name.replace(/"/g, '') + '"'))));
+      const all = pages.reduce((l, p) => l.concat(p.tracks.items.filter(Boolean)), []);
+      return { more: all.length === 30 && offset < 270, tracks: all.map(track).filter(t => t.artists.some(x => x.id === a.id)) };
+    }),
     top: async range => {
       const q = '?limit=50&time_range=' + range;
       const r = await Promise.all([call('GET', '/me/top/artists' + q), call('GET', '/me/top/tracks' + q)]);
-      return { artists: r[0].items.slice(0, 12).map(a => ({ uri: a.uri, title: a.name, sub: 'Artist', art: mid(a.images) })), tracks: r[1].items.map(track) };
+      return { artists: r[0].items.slice(0, 12).map(person), tracks: r[1].items.map(track) };
     },
     ownLists: async () => {
       const me = await keep('me', () => call('GET', '/me'));

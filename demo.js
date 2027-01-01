@@ -12,7 +12,7 @@ window.DemoPlayer = (function () {
     glass: svg('<rect width="600" height="600" fill="#22577a"/>' + [['#38a3a5', 230, 240], ['#f4a261', 370, 240], ['#e76f51', 300, 370]].map(c => `<circle cx="${c[1]}" cy="${c[2]}" r="150" fill="${c[0]}" fill-opacity=".82"/>`).join('')),
     road: svg('<rect width="600" height="330" fill="#f2b5a7"/><circle cx="300" cy="300" r="120" fill="#fff1d6"/><path d="M0 330L150 220 260 330 400 190 600 330z" fill="#7a5c86"/><path d="M0 330h600v270H0z" fill="#3b3355"/><path d="M285 330h30l180 270H105z" fill="#221d36"/>' + seq(4, i => `<path d="M${297 - i * 3} ${352 + i * i * 20 + i * 14}h${6 + i * 6}l${i + 2} ${18 + i * 11}h-${10 + i * 8}z" fill="#fff1d6"/>`))
   };
-  const T = (id, title, artist, album, cover, sec) => ({ id, uri: 'demo:track:' + id, title, artist, album, art: art[cover], thumb: art[cover], duration: sec * 1000 });
+  const T = (id, title, artist, album, cover, sec) => ({ id, uri: 'demo:track:' + id, title, artist, artists: [{ id: artist, name: artist }], album, art: art[cover], thumb: art[cover], duration: sec * 1000 });
   const tracks = [
     T('1', 'Long Way Down the Coast', 'Mara Vey', 'Salt Roads', 'dune', 227),
     T('2', 'Low Tide', 'The Harbour Lights', 'Nine Waves', 'tide', 198),
@@ -44,7 +44,9 @@ window.DemoPlayer = (function () {
     has: () => true,
     async albums() { return albums; },
     async songs(l, offset) { const t = inside(l); return { total: t.length, tracks: t.slice(offset) }; },
-    async top(range) { const t = range === 'short_term' ? tracks : tracks.slice().reverse(); return { artists: t.slice(0, 5).map(x => ({ uri: 'demo:artist:' + tracks.indexOf(x), title: x.artist, sub: 'Artist', art: x.art })), tracks: t }; },
+    async top(range) { const t = range === 'short_term' ? tracks : tracks.slice().reverse(); return { artists: t.slice(0, 5).map(x => ({ id: x.artist, name: x.artist, uri: 'demo:artist:' + tracks.indexOf(x), title: x.artist, sub: 'Artist', art: x.art })), tracks: t }; },
+    async artist(a) { const t = tracks.filter(x => x.artist === a.id); return { id: a.id, name: a.name, uri: 'demo:artist:' + tracks.indexOf(t[0]), title: a.name, art: t[0].art, albums: albums.filter(x => x.sub === a.name) }; },
+    async artistSongs(a) { return { more: false, tracks: tracks.filter(x => x.artist === a.id) }; },
     async ownLists() { return lists; }, async addTo() {},
     async state() {
       if (now() >= current.duration) repeat === 'track' ? set(0) : go(1);
@@ -58,13 +60,14 @@ window.DemoPlayer = (function () {
       const w = words[t.id];
       return w ? { lines: w.map((text, k) => ({ at: 8000 + k * 6000, text })) } : null;
     },
+    async facts(t) { return ['104 BPM  ·  D major (2♯)', '88 BPM  ·  A minor', '122 BPM  ·  E♭ major (3♭)'][t.id % 3]; },
     async queue() { return extra.concat(tracks.slice(i + 1), tracks.slice(0, i)); },
     async enqueue(t) { extra.push(t); },
     async playlists() { return lists; },
     async recent() { return tracks.slice(2, 8); },
     async search(q) {
       const m = s => s.toLowerCase().includes(q.toLowerCase());
-      return { tracks: tracks.filter(t => m(t.title + ' ' + t.artist)), albums: albums.filter(a => m(a.title + ' ' + a.sub)), playlists: lists.filter(l => m(l.title)) };
+      return { tracks: tracks.filter(t => m(t.title + ' ' + t.artist)), artists: tracks.filter((t, k) => m(t.artist) && tracks.findIndex(x => x.artist === t.artist) === k).map(x => ({ id: x.artist, name: x.artist, uri: 'demo:artist:' + tracks.indexOf(x), title: x.artist, sub: 'Artist', art: x.art })), albums: albums.filter(a => m(a.title + ' ' + a.sub)), playlists: lists.filter(l => m(l.title)) };
     },
     async devices() { return devices; },
     async transfer(id) { devices = devices.map(d => Object.assign({}, d, { active: d.id === id })); },
