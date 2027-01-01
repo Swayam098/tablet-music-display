@@ -23,5 +23,6 @@ Other Spotify accounts must be added under User Management in the dashboard (up 
 - `weather.js`: weather for the clock screen from Open-Meteo.com
 - `facts.js`: tempo and key from ReccoBeats
 - `here.js`: optional, plays music in the page itself with Spotify's Web Playback SDK
+- `soundtest.js`: checks protected sound, for the problem page
 - `demo.js`: sample songs
 - `config.js`: your Client ID

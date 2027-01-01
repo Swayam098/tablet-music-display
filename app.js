@@ -341,7 +341,7 @@
       }
     }).catch(problem);
   }
-  const oldApp = () => !!window.tabletVolume && (typeof window.tabletVolume.appVersion !== 'function' || window.tabletVolume.appVersion() < 3);
+  const oldApp = () => !!window.tabletVolume && (typeof window.tabletVolume.appVersion !== 'function' || window.tabletVolume.appVersion() < 4);
   const permission = why => [note(why), el('button', 'pill solid', 'Allow in Spotify', () => spotify.login().catch(problem))];
   // Artist page
   let singer = null;
@@ -425,7 +425,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 21, DAY = 86400000;
+  const VERSION = 22, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -611,6 +611,7 @@
         if (opened) add('Last playlist', opened.list.title + ', ' + (codes ? opened.list.uri + ', ' : '') + (seen(opened.list.uri) ? 'Spotify’s own, ' + seen(opened.list.uri).tracks.length + ' songs found' : 'normal'));
         add('Play in this app', store.get('inside', 'off') === 'on' ? window.Here.status() : 'off' + (store.get('inside-why', '') ? ', stopped ' + store.get('inside-why', '') : '')); if (window.tabletVolume) add('Tablet app', (window.tabletVolume.appVersion ? window.tabletVolume.appVersion() : 1) + (oldApp() ? ', a newer one is ready to install' : ''));
         if (window.Here.id()) await line('Spotify sees', async () => { const d = await player.devices(); return (d.some(x => x.id === window.Here.id()) ? 'this app' : 'NOT this app') + (d.length ? '; all: ' + d.map(x => x.name).join(', ') : ''); });
+        if (!framed) { if (window.tabletVolume && window.tabletVolume.protection) add('Sound certificate', window.tabletVolume.protection()); add('Sound test', await window.SoundTest()); }
         window.Here.log.forEach(t => add('Player', t));
         if (window.tabletVolume && window.tabletVolume.lastErrors) window.tabletVolume.lastErrors().split('\n').filter(Boolean).forEach(t => add('App error', t));
         picks.forEach(t => add('Song picked', t));

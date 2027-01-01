@@ -16,6 +16,7 @@ import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -49,6 +50,9 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new Chrome());
         setContentView(web);
         web.loadUrl(HOME);
+        new Thread(new Runnable() { @Override public void run() {
+            if (Protection.prepare()) handler.post(retry); // load again, so the player starts with the certificate
+        } }).start();
     }
 
     /** In-app browsers add "Version/4.0", which makes Spotify's player take this for Safari 4 and fail. The "wv" mark stays. */
@@ -60,7 +64,7 @@ public class MainActivity extends Activity {
         String m = message.replaceAll("\\?[^\\s\"')]*", "?").replaceAll("[A-Za-z0-9_-]{40,}", "...");
         synchronized (errors) {
             errors.addFirst(m.length() > 180 ? m.substring(0, 180) : m);
-            while (errors.size() > 5) errors.removeLast();
+            while (errors.size() > 8) errors.removeLast();
         }
     }
 
@@ -102,10 +106,13 @@ public class MainActivity extends Activity {
             return !"https".equals(r.getUrl().getScheme()); // stay in this window; ignore links to other apps
         }
         @Override public void onReceivedError(WebView view, WebResourceRequest r, WebResourceError e) {
-            if (!r.isForMainFrame()) return;
+            if (!r.isForMainFrame()) { note("No answer from " + r.getUrl() + " " + e.getDescription()); return; }
             view.loadData("<body style='background:#101010;color:#ccc;font:24px sans-serif;text-align:center;padding-top:38vh'>Waiting for the Wi-Fi</body>", "text/html", "utf-8");
             handler.removeCallbacks(retry);
             handler.postDelayed(retry, 8000);
+        }
+        @Override public void onReceivedHttpError(WebView view, WebResourceRequest r, WebResourceResponse a) {
+            note(a.getStatusCode() + " " + r.getMethod() + " " + r.getUrl());
         }
         /** An old tablet can run out of memory and lose the page. Start it again instead of crashing. */
         @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail d) {
@@ -114,11 +121,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** All that the web page can reach: this app's version, its recent errors, and the media volume from 0 to 100. */
+    /** All that the web page can reach: this app's version, its recent errors, the state of protected sound, and the media volume from 0 to 100. */
     static class Volume {
         private final AudioManager audio;
         Volume(AudioManager a) { audio = a; }
-        @JavascriptInterface public int appVersion() { return 3; }
+        @JavascriptInterface public int appVersion() { return 4; }
+        @JavascriptInterface public String protection() { return Protection.status; }
         @JavascriptInterface public String lastErrors() {
             StringBuilder b = new StringBuilder();
             synchronized (errors) { for (String e : errors) b.append(e).append('\n'); }
