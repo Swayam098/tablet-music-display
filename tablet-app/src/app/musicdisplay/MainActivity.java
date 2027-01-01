@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -18,6 +19,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
 /** Shows the music display full screen, keeps the screen on, and lets it set the media volume. */
 public class MainActivity extends Activity {
@@ -39,12 +42,26 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setTextZoom(100);
         s.setMediaPlaybackRequiresUserGesture(false);
+        s.setUserAgentString(plainAgent(s.getUserAgentString()));
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true); // Spotify's player runs in a frame of its own
         web.addJavascriptInterface(new Volume((AudioManager) getSystemService(Context.AUDIO_SERVICE)), "tabletVolume");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
         setContentView(web);
         web.loadUrl(HOME);
+    }
+
+    /** In-app browsers add "Version/4.0", which makes Spotify's player take this for Safari 4 and fail. The "wv" mark stays. */
+    static String plainAgent(String agent) { return agent == null ? null : agent.replaceFirst("Version/[0-9.]+ ", ""); }
+
+    /** The last few errors the page reported, for its "Check for problems" screen. Link details are cut, as they can hold keys. */
+    static final Deque<String> errors = new ArrayDeque<String>();
+    static void note(String message) {
+        String m = message.replaceAll("\\?[^\\s\"')]*", "?").replaceAll("[A-Za-z0-9_-]{40,}", "...");
+        synchronized (errors) {
+            errors.addFirst(m.length() > 180 ? m.substring(0, 180) : m);
+            while (errors.size() > 5) errors.removeLast();
+        }
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {
@@ -67,10 +84,15 @@ public class MainActivity extends Activity {
         static boolean allowed(String host, String resource) {
             return PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(resource) && ("swayam098.github.io".equals(host) || "sdk.scdn.co".equals(host));
         }
+        @Override public boolean onConsoleMessage(ConsoleMessage c) {
+            if (c.messageLevel() == ConsoleMessage.MessageLevel.ERROR) note(c.message());
+            return true;
+        }
         @Override public void onPermissionRequest(PermissionRequest r) {
             for (String res : r.getResources()) {
                 if (allowed(r.getOrigin().getHost(), res)) { r.grant(new String[] { res }); return; }
             }
+            note("Refused " + java.util.Arrays.toString(r.getResources()) + " for " + r.getOrigin().getHost());
             r.deny();
         }
     }
@@ -92,11 +114,16 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** All that the web page can reach: this app's version, and the media volume from 0 to 100. */
+    /** All that the web page can reach: this app's version, its recent errors, and the media volume from 0 to 100. */
     static class Volume {
         private final AudioManager audio;
         Volume(AudioManager a) { audio = a; }
-        @JavascriptInterface public int appVersion() { return 2; }
+        @JavascriptInterface public int appVersion() { return 3; }
+        @JavascriptInterface public String lastErrors() {
+            StringBuilder b = new StringBuilder();
+            synchronized (errors) { for (String e : errors) b.append(e).append('\n'); }
+            return b.toString();
+        }
         @JavascriptInterface public int getAudioVolume(int stream) {
             return Math.round(100f * audio.getStreamVolume(AudioManager.STREAM_MUSIC) / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         }
