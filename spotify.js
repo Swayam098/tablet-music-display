@@ -82,13 +82,14 @@ window.SpotifyPlayer = function (clientId) {
   let deviceId = '';
   // A player that has just started is unknown to Spotify for a few seconds
   const settle = async run => {
-    for (const ms of [700, 1500, 2500, 0]) {
-      try { return await run(); } catch (e) { if (e.code !== 'http404' || !ms) throw e; await new Promise(r => setTimeout(r, ms)); }
+    for (const ms of [700, 1500, 2500, 4000, 0]) {
+      try { return await run(); } catch (e) { if (e.code !== 'http404') throw e; if (!ms) throw fail('lost', 'Spotify cannot find this app’s player'); await new Promise(r => setTimeout(r, ms)); }
     }
   };
   const begin = async body => {
     deviceId = deviceId || window.Here.id();
     if (!deviceId) return call('PUT', '/me/player/play', body);
+    if (deviceId === window.Here.id()) return settle(() => call('PUT', '/me/player/play?device_id=' + E(deviceId), body));
     try { return await call('PUT', '/me/player/play?device_id=' + E(deviceId), body); } catch (e) {
       if (e.code !== 'http404') throw e;
       const gone = deviceId, own = window.Here.id(); deviceId = '';

@@ -39,6 +39,7 @@
   let toastTimer;
   function toast(m) { $('toast').textContent = m; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3500); }
   function problem(e) {
+    if (e.code === 'lost') return lostPlayer();
     if (e.code === 'device' || e.code === 'login') idle(false);
     if (e.code === 'device') { toast('Pick where to play first'); show('devices'); }
     else if (e.code === 'login') { toast(e.message); show('settings'); }
@@ -295,7 +296,18 @@
     return [box, more];
   }
   // Play in this app itself, without the tablet's Spotify app
-  let nudge, claim = false;
+  // The player can believe it is connected when Spotify has lost it. Only a fresh page clears that, so try one
+  const session = { get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
+  function lostPlayer() {
+    window.Here.note('unknown to Spotify');
+    if (Date.now() - (+session.get('fresh') || 0) < 180000) {
+      toast('Spotify still cannot find this app’s player. Pick another device for now'); return show('devices');
+    }
+    session.set('fresh', Date.now()); session.set('claim', '1');
+    toast('Restarting the player…'); setTimeout(() => location.reload(), 1500);
+  }
+  let nudge, claim = session.get('claim') === '1';
+  session.set('claim', '');
   async function takeOver(id) {
     claim = false;
     const ok = await act({ device: window.Here.NAME }, () => player.transfer(id, !!(S && S.playing)));
@@ -308,7 +320,8 @@
     store.set('inside', 'on'); window.Here.wake();
     if (!player.has('streaming')) { toast('Spotify needs your OK for this'); return spotify.login().catch(problem); }
     if (window.Here.id()) return takeOver(window.Here.id()).then(ok => { if (ok) show('now'); });
-    claim = true; toast('Starting the player…'); window.Here.stop(); playInside();
+    claim = true; toast('Starting the player…');
+    if (!window.Here.on()) playInside(); // already on its way: just wait for it
   }
   function playInside() {
     if (framed || player.demo || store.get('inside', 'off') !== 'on' || !player.has('streaming')) return;
@@ -412,7 +425,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 20, DAY = 86400000;
+  const VERSION = 21, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -597,6 +610,8 @@
         });
         if (opened) add('Last playlist', opened.list.title + ', ' + (codes ? opened.list.uri + ', ' : '') + (seen(opened.list.uri) ? 'Spotify’s own, ' + seen(opened.list.uri).tracks.length + ' songs found' : 'normal'));
         add('Play in this app', store.get('inside', 'off') === 'on' ? window.Here.status() : 'off' + (store.get('inside-why', '') ? ', stopped ' + store.get('inside-why', '') : '')); if (window.tabletVolume) add('Tablet app', (window.tabletVolume.appVersion ? window.tabletVolume.appVersion() : 1) + (oldApp() ? ', a newer one is ready to install' : ''));
+        if (window.Here.id()) await line('Spotify sees', async () => { const d = await player.devices(); return (d.some(x => x.id === window.Here.id()) ? 'this app' : 'NOT this app') + (d.length ? '; all: ' + d.map(x => x.name).join(', ') : ''); });
+        window.Here.log.forEach(t => add('Player', t));
         if (window.tabletVolume && window.tabletVolume.lastErrors) window.tabletVolume.lastErrors().split('\n').filter(Boolean).forEach(t => add('App error', t));
         picks.forEach(t => add('Song picked', t));
         const no = player.trouble || [];
