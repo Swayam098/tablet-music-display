@@ -1,7 +1,7 @@
 // Talks to Spotify from the browser. Signs in with PKCE, so no secret is stored anywhere.
 window.SpotifyPlayer = function (clientId) {
   const API = 'https://api.spotify.com/v1', AUTH = 'https://accounts.spotify.com', KEY = 'spotify-display';
-  const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-recently-played playlist-read-private playlist-read-collaborative user-library-read user-library-modify';
+  const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-recently-played playlist-read-private playlist-read-collaborative user-library-read user-library-modify user-top-read playlist-modify-private playlist-modify-public';
   const redirect = location.origin + location.pathname.replace(/index\.html$/, '');
   let tok = JSON.parse(localStorage.getItem(KEY) || 'null'), refreshing = null, blocked = {};
   const save = t => { tok = t; t ? localStorage.setItem(KEY, JSON.stringify(t)) : localStorage.removeItem(KEY); };
@@ -18,7 +18,7 @@ window.SpotifyPlayer = function (clientId) {
       throw fail('server', 'Spotify sign-in is not responding');
     }
     const j = await r.json();
-    save({ access: j.access_token, refresh: j.refresh_token || (tok && tok.refresh), until: Date.now() + (j.expires_in - 60) * 1000 });
+    save({ access: j.access_token, refresh: j.refresh_token || (tok && tok.refresh), scope: j.scope || (tok && tok.scope) || '', until: Date.now() + (j.expires_in - 60) * 1000 });
   }
   function refresh() {
     if (!refreshing) {
@@ -63,14 +63,17 @@ window.SpotifyPlayer = function (clientId) {
   };
   const list = p => {
     const n = (p.items || p.tracks || {}).total;
-    return { uri: p.uri, title: p.name, sub: n == null ? 'Playlist' : n + ' songs', art: mid(p.images) };
+    return { id: p.id, uri: p.uri, kind: 'playlists', own: p.owner && p.owner.id, shared: p.collaborative, title: p.name, sub: n == null ? 'Playlist' : n + ' songs', art: mid(p.images) };
   };
+  const album = a => ({ id: a.id, uri: a.uri, kind: 'albums', title: a.name, sub: (a.artists || []).map(x => x.name).join(', '), art: mid(a.images) });
   const E = encodeURIComponent, likes = {};
   const put = (p, b) => call('PUT', p, b);
 
   return {
     redirect,
     signedIn: () => !!tok,
+    // Sign-ins made before a feature was added lack its permission
+    has: s => !!tok && (tok.scope || '').split(' ').includes(s),
     signOut: () => save(null),
     async login() {
       const verifier = rand(), state = rand();
@@ -113,12 +116,28 @@ window.SpotifyPlayer = function (clientId) {
       return (await call('GET', '/me/player/recently-played?limit=30')).items.map(x => track(x.track)).filter(t => !seen[t.uri] && (seen[t.uri] = true)).slice(0, 12);
     }),
     async search(q) {
-      const r = await call('GET', '/search?type=track,playlist&limit=10&q=' + E(q));
-      return { tracks: r.tracks.items.filter(Boolean).map(track), playlists: r.playlists.items.filter(Boolean).map(list) };
+      const r = await call('GET', '/search?type=track,album,playlist&limit=10&q=' + E(q));
+      return { tracks: r.tracks.items.filter(Boolean).map(track), albums: r.albums ? r.albums.items.filter(Boolean).map(album) : [], playlists: r.playlists.items.filter(Boolean).map(list) };
     },
     async devices() { return (await call('GET', '/me/player/devices')).devices.filter(d => d.id && !d.is_restricted).map(d => ({ id: d.id, name: d.name, type: d.type, active: d.is_active })); },
     transfer: id => put('/me/player', { device_ids: [id] }),
-    playContext: uri => put('/me/player/play', { context_uri: uri }),
+    playContext: (uri, offset) => put('/me/player/play', offset ? { context_uri: uri, offset } : { context_uri: uri }),
+    albums: () => keep('albums', async () => (await call('GET', '/me/albums?limit=50')).items.map(x => x.album).filter(Boolean).map(album)),
+    songs: async (l, offset) => {
+      const r = await call('GET', '/' + l.kind + '/' + E(l.id) + (l.kind === 'albums' ? '/tracks' : '/items') + '?limit=50&offset=' + offset);
+      const ts = l.kind === 'albums' ? r.items : r.items.map(x => x.is_local ? null : x.item || x.track);
+      return { total: r.total, tracks: ts.filter(t => t && t.uri).map(t => l.kind === 'albums' ? Object.assign(track(t), { art: l.art, thumb: l.art, mid: l.art }) : track(t)) };
+    },
+    top: async range => {
+      const q = '?limit=50&time_range=' + range;
+      const r = await Promise.all([call('GET', '/me/top/artists' + q), call('GET', '/me/top/tracks' + q)]);
+      return { artists: r[0].items.slice(0, 12).map(a => ({ uri: a.uri, title: a.name, sub: 'Artist', art: mid(a.images) })), tracks: r[1].items.map(track) };
+    },
+    ownLists: async () => {
+      const me = await keep('me', () => call('GET', '/me'));
+      return (await call('GET', '/me/playlists?limit=50')).items.filter(Boolean).map(list).filter(l => l.own === me.id || l.shared);
+    },
+    addTo: (l, t) => call('POST', '/playlists/' + E(l.id) + '/items', { uris: [t.uri] }),
     liked: async offset => {
       const r = await call('GET', '/me/tracks?limit=50&offset=' + offset);
       return { total: r.total, tracks: r.items.map(x => x.track).filter(Boolean).map(track) };

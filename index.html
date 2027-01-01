@@ -2,16 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Only this site's own scripts run, and data goes only to Spotify and LRCLIB -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src https://api.spotify.com https://accounts.spotify.com https://lrclib.net; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<!-- Only this site's own scripts run, and data goes only to Spotify, LRCLIB and Open-Meteo -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src https://api.spotify.com https://accounts.spotify.com https://lrclib.net https://api.open-meteo.com https://geocoding-api.open-meteo.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Spotify tablet display</title>
-<meta name="claude:search" content="A full-screen music remote for an old tablet, laid out like a car display. Shows large album art with big play, skip, shuffle and like buttons, plus lyrics that follow the song, library, search, queue and speaker screens, and a dim clock when idle. The background takes its colour from the album art. Runs with sample songs until Spotify is connected.">
+<meta name="claude:search" content="A full-screen music remote for an old tablet, laid out like a car display. Shows large album art with big play, skip, shuffle and like buttons, plus lyrics that follow the song, library, search, queue and speaker screens, a sleep timer, and a dim clock with weather when idle. The background takes its colour from the album art. Runs with sample songs until Spotify is connected.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101010">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <nav id="rail" aria-label="Screens">
@@ -21,7 +21,7 @@
 </nav>
 <main>
   <section id="now" class="view">
-    <img id="art" alt="">
+    <div id="side"><div id="cover"><img id="art" alt="" draggable="false"><div id="burst"></div></div><div id="quick"></div></div>
     <div id="info">
       <div id="words"><h1 id="title"></h1><p id="artist"></p></div>
       <div id="seekrow">
@@ -37,9 +37,13 @@
       </div>
       <div id="extras">
         <button id="like" aria-label="Like"></button>
+        <button id="addto-open" data-view="addto" aria-label="Add to playlist"></button>
+        <button id="sleep-open" data-view="sleep" aria-label="Sleep timer"></button>
+        <button id="device" data-view="devices"></button>
+      </div>
+      <div id="volrow">
         <span id="volicon"></span>
         <input id="volume" type="range" min="0" max="100" value="50" aria-label="Volume">
-        <button id="device" data-view="devices"></button>
       </div>
     </div>
   </section>
@@ -54,6 +58,10 @@
   </section>
   <section id="library" class="view" hidden><div class="body"></div></section>
   <section id="liked" class="view" hidden><div class="body"></div></section>
+  <section id="open" class="view" hidden><div class="body"></div></section>
+  <section id="top" class="view" hidden><div class="body"></div></section>
+  <section id="addto" class="view" hidden><div class="body"></div></section>
+  <section id="sleep" class="view" hidden><div class="body"></div></section>
   <section id="search" class="view" hidden>
     <input id="q" type="search" placeholder="Songs, artists or playlists" autocomplete="off" aria-label="Search">
     <div class="body"></div>
@@ -63,12 +71,13 @@
   <section id="settings" class="view" hidden><div class="body"></div></section>
 </main>
 <div id="toast" role="status"></div>
-<div id="idle" hidden><div id="idlebox"><div id="idletime"></div><div id="idledate"></div></div></div>
+<div id="idle" hidden><div id="idlebox"><img id="idleart" alt="" hidden><div><div id="idletime"></div><div id="idledate"></div><div id="idleweather"></div><div id="idlelast"></div></div></div></div>
 <div id="dim"></div>
-<script src="config.js?v=4"></script>
-<script src="demo.js?v=4"></script>
-<script src="spotify.js?v=4"></script>
-<script src="lyrics.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="config.js?v=5"></script>
+<script src="demo.js?v=5"></script>
+<script src="spotify.js?v=5"></script>
+<script src="lyrics.js?v=5"></script>
+<script src="weather.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

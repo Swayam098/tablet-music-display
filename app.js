@@ -6,6 +6,9 @@
     repeat: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
     like: 'M12 20.5l-1.3-1.2C5.9 15 3 12.300 3 8.900 3 6.200 5.100 4.100 7.800 4.100c1.600 0 3.200.8 4.200 2 1-1.200 2.600-2 4.200-2 2.700 0 4.800 2.100 4.800 4.800 0 3.400-2.900 6.100-7.700 10.400z',
     lyrics: 'M4 5h16v2.200H4zM4 9.300h11v2.200H4zM4 13.600h16v2.200H4zM4 17.900h8v2.200H4z',
+    add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
+    sleep: 'M12 3a9 9 0 109 9c0-.460-.040-.920-.100-1.360a5.390 5.390 0 01-4.400 2.260 5.400 5.400 0 01-3.140-9.800C12.920 3.040 12.460 3 12 3z',
+    top: 'M5 10h3v10H5zM10.500 4h3v16h-3zM16 13h3v7h-3z',
     now: 'M12 3v10.550A4 4 0 1014 17V7h4V3z',
     search: 'M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
     library: 'M4 4h3v16H4zM9 4h3v16H9zM14.200 4.800l2.900-.8 4 15.200-2.900.8z',
@@ -77,19 +80,22 @@
     $('seek').style.setProperty('--p', p * 100 + '%');
     $('elapsed').textContent = time(ms); $('total').textContent = S ? time(d) : '0:00';
   }
+  let lastUri = '';
+  const read = (k, d) => { try { return JSON.parse(store.get(k, null)) || d; } catch (e) { return d; } };
   function setIcon(b, n) { if (b.dataset.icon !== n) { b.dataset.icon = n; b.innerHTML = icon(n); } }
   function draw() {
     const t = S && S.track;
     $('title').textContent = t ? t.title : 'Nothing playing';
     $('artist').textContent = t ? t.artist : 'Start a song, or pick something from your library';
     const a = t ? t.art : '';
+    if (t && !player.demo && t.uri !== lastUri) { lastUri = t.uri; store.set('last', JSON.stringify({ art: t.mid || a, title: t.title, artist: t.artist })); }
     if (a !== artUrl) { artUrl = a; if (a) { $('art').src = a; colour(a); } else { $('art').removeAttribute('src'); paint(0, 0); } }
     $('art').style.visibility = a ? '' : 'hidden';
     setIcon($('play'), S && S.playing ? 'pause' : 'play'); $('play').setAttribute('aria-label', S && S.playing ? 'Pause' : 'Play');
     const on = (id, v) => { $(id).classList.toggle('on', !!v); $(id).setAttribute('aria-pressed', !!v); };
     on('shuffle', S && S.shuffle); on('repeat', S && S.repeat !== 'off'); on('like', S && S.liked);
     $('repeat').classList.toggle('one', !!S && S.repeat === 'track');
-    $('seek').disabled = $('like').disabled = !S;
+    $('seek').disabled = $('like').disabled = $('addto-open').disabled = !S;
     $('volume').disabled = !S; $('volume').classList.toggle('off', !!S && S.volume == null);
     if (S && !sliding) $('volume').value = S.volume == null ? 50 : S.volume;
     $('volume').style.setProperty('--p', $('volume').value + '%');
@@ -153,7 +159,7 @@
       try {
         const s = await player.state();
         if (from !== player) return;
-        if (began >= holdUntil && !seeking) { S = s; syncedAt = Date.now(); checkVolume(); draw(); }
+        if (began >= holdUntil && !seeking) { sleepSong(s); S = s; syncedAt = Date.now(); checkVolume(); draw(); }
         if (S && S.playing) { lastActive = Date.now(); idle(false); }
         offline = false;
       } catch (e) {
@@ -201,12 +207,100 @@
   }
   const note = s => el('p', 'note', s);
 
+  // A list of songs that loads 50 more at a time
+  function pages(first, load, play) {
+    const all = first.tracks.slice(), box = el('div', 'list', []), add = ts => ts.forEach(t => box.appendChild(row(t, null, () => play(t, all))));
+    add(all);
+    let offset = 50;
+    const more = el('button', 'pill', 'Show more', async () => {
+      more.disabled = true;
+      try { const r = await load(offset); offset += 50; all.push.apply(all, r.tracks); add(r.tracks); more.hidden = offset >= first.total; } catch (e) { problem(e); }
+      more.disabled = false;
+    });
+    more.hidden = offset >= first.total;
+    return [box, more];
+  }
+  const permission = why => [note(why), el('button', 'pill solid', 'Allow in Spotify', () => spotify.login().catch(problem))];
+  let opened = null, range = 'short_term', adding = false;
+  function openList(l) { opened = { list: l, from: view }; show('open'); }
+  async function playIn(l, t) { if (await act(null, () => player.playContext(l.uri, { uri: t.uri }))) show('now'); }
+  async function shuffleList(l, total) {
+    const go = async () => { await player.playContext(l.uri, total > 1 ? { position: Math.floor(Math.random() * total) } : undefined); await player.shuffle(true); };
+    if (await act(null, go)) show('now');
+  }
+
+  // Four one-tap playlists on the main screen: the pinned ones, or your first four until you pin some
+  const pins = () => read('pins', []);
+  function pin(l, on) {
+    const p = pins().filter(x => x.uri !== l.uri);
+    if (on && p.length >= 4) return toast('Four fit on the main screen. Unpin one first');
+    if (on) p.push({ uri: l.uri, title: l.title, art: l.art });
+    store.set('pins', JSON.stringify(p));
+    toast(on ? 'Pinned to main screen' : 'Unpinned'); drawQuick(); show('open');
+  }
+  async function drawQuick() {
+    const from = player, put = ls => {
+      const q = $('quick'); q.textContent = '';
+      ls.forEach(l => { const b = el('button', '', [img(l.art), el('span', '', l.title)], () => playList(l)); b.setAttribute('aria-label', 'Play ' + l.title); q.appendChild(b); });
+    };
+    const p = pins(); put(p);
+    try {
+      const ls = await player.playlists();
+      if (from === player) put(p.length ? p.map(x => ls.find(l => l.uri === x.uri) || x) : ls.slice(0, 4));
+    } catch (e) { /* the pinned ones still show */ }
+  }
+
+  // Sleep timer. Kept over a page reload.
+  let sleeping = read('sleep', null);
+  if (sleeping && !(sleeping.at > Date.now())) sleeping = null;
+  const minutesLeft = () => Math.max(1, Math.ceil((sleeping.at - Date.now()) / 60000));
+  function setSleep(v) { sleeping = v; store.set('sleep', JSON.stringify(v)); drawSleep(); }
+  function drawSleep() {
+    const b = $('sleep-open'), left = sleeping ? sleeping.song ? '♪' : String(minutesLeft()) : '';
+    b.classList.toggle('on', !!sleeping); b.lastChild.textContent = left;
+    b.setAttribute('aria-label', sleeping ? sleeping.song ? 'Sleep timer, after this song' : 'Sleep timer, ' + left + ' minutes left' : 'Sleep timer');
+  }
+  async function stopMusic() {
+    const was = sleeping; setSleep(null);
+    if (!S || !S.playing) return;
+    if (await act({ playing: false }, () => player.pause())) toast('Sleep timer: music paused');
+    else if ((was.tries || 0) < 5) setSleep({ at: Date.now() + 10000, tries: (was.tries || 0) + 1 }); // Wi-Fi may be back in a moment
+  }
+  function sleepTick() {
+    if (!sleeping) return;
+    if (sleeping.at ? Date.now() >= sleeping.at : S && S.playing && S.track.uri === sleeping.song && S.track.duration - progress() < 1500) stopMusic();
+    else drawSleep();
+  }
+  // "End of this song": stop if it just ran out, but move along with a skip
+  function sleepSong(next) {
+    if (!sleeping || !sleeping.song || !S || !next || next.track.uri === sleeping.song) return;
+    if (S.track.uri === sleeping.song && S.track.duration - progress() < 3000) setTimeout(stopMusic, 0);
+    else setSleep({ song: next.track.uri });
+  }
+
+  // Clock screen extras
+  let weatherAt = 0;
+  async function drawIdle() {
+    const l = read('last', null) || (player.demo && S ? { art: S.track.art, title: S.track.title, artist: S.track.artist } : null);
+    $('idleart').hidden = !(l && l.art); if (l && l.art) $('idleart').src = l.art;
+    $('idlelast').textContent = l ? 'Last played: ' + l.title + (l.artist ? ', ' + l.artist : '') : '';
+    const place = read('place', null);
+    if (!place) { $('idleweather').textContent = ''; return; }
+    if (Date.now() - weatherAt < 1800000) return;
+    weatherAt = Date.now();
+    try { $('idleweather').textContent = await window.Weather.now(place, store.get('unit', 'C')) + ' in ' + place.name; }
+    catch (e) { $('idleweather').textContent = ''; weatherAt = Date.now() - 1500000; } // try again in 5 minutes
+  }
+
   const views = {
     async library() {
       const face = el('i', 'heart', []), heart = el('button', 'tile', [face, el('b', '', 'Liked Songs'), el('small', '', 'Songs you’ve liked')], () => show('liked'));
       face.innerHTML = icon('like');
-      const r = await Promise.all([player.playlists(), player.recent().catch(() => [])]);
-      return [el('h2', '', 'Your playlists'), el('div', 'tiles', [heart].concat(r[0].map(l => tile(l, () => playList(l))))), r[0].length ? null : note('No playlists yet.'),
+      const bars = el('i', 'heart', []), best = el('button', 'tile', [bars, el('b', '', 'Your favourites'), el('small', '', 'Most played songs and artists')], () => show('top'));
+      bars.innerHTML = icon('top');
+      const r = await Promise.all([player.playlists(), player.recent().catch(() => []), player.albums().catch(() => [])]);
+      return [el('h2', '', 'Your playlists'), el('div', 'tiles', [heart, best].concat(r[0].map(l => tile(l, () => openList(l))))), r[0].length ? null : note('No playlists yet.'),
+        r[2].length ? el('h2', '', 'Albums') : null, el('div', 'tiles', r[2].map(l => tile(l, () => openList(l)))),
         r[1].length ? el('h2', '', 'Recently played') : null, el('div', 'tiles', r[1].map(t => tile(t, () => playTrack(t))))];
     },
     async liked() {
@@ -215,24 +309,60 @@
       const top = el('div', 'head', [el('button', 'pill', 'Back', () => show('library')), el('h2', '', 'Liked Songs'), el('small', '', count)]);
       if (!all.length) return [top, note('Songs you like will show up here.')];
       top.appendChild(el('button', 'pill solid', 'Shuffle', () => shuffleLiked(first.total)));
-      const box = el('div', 'list', []), add = ts => ts.forEach(t => box.appendChild(row(t, null, () => playFrom(all.slice(all.indexOf(t))))));
-      add(all);
-      let offset = 50;
-      const more = el('button', 'pill', 'Show more', async () => {
-        more.disabled = true;
-        try { const r = await player.liked(offset); offset += 50; all.push.apply(all, r.tracks); add(r.tracks); more.hidden = offset >= first.total; } catch (e) { problem(e); }
-        more.disabled = false;
-      });
-      more.hidden = offset >= first.total;
-      return [top, box, more];
+      return [top].concat(pages(first, o => player.liked(o), (t, list) => playFrom(list.slice(list.indexOf(t)))));
+    },
+    async open() {
+      const l = opened.list, head = el('div', 'head', [el('button', 'pill', 'Back', () => show(opened.from)), el('h2', '', l.title), el('small', '', l.sub || '')]);
+      const pinned = pins().some(p => p.uri === l.uri);
+      const bar = el('div', 'bar', [el('button', 'pill solid', 'Play', () => playList(l)), el('button', 'pill', 'Shuffle', () => shuffleList(l, total)),
+        el('button', 'pill', pinned ? 'Unpin from main screen' : 'Pin to main screen', () => pin(l, !pinned))]);
+      let total = 0, first;
+      try { first = await player.songs(l, 0); } catch (e) {
+        if (e.code !== 'http404' && e.code !== 'http403') throw e;
+        return [head, bar, note('Spotify does not let other apps list the songs in this one, but you can still play it.')];
+      }
+      total = first.total;
+      return [head, bar].concat(first.tracks.length ? pages(first, o => player.songs(l, o), t => playIn(l, t)) : note('There are no songs here yet.'));
+    },
+    async top() {
+      const head = el('div', 'head', [el('button', 'pill', 'Back', () => show('library')), el('h2', '', 'Your favourites')]);
+      if (!player.has('user-top-read')) return [head].concat(permission('To show your most played songs, Spotify needs your OK once more.'));
+      const bar = el('div', 'bar', [['short_term', 'Last month'], ['medium_term', '6 months'], ['long_term', 'Year']].map(r => el('button', 'pill' + (range === r[0] ? ' solid' : ''), r[1], () => { range = r[0]; show('top'); })));
+      const r = await player.top(range);
+      if (!r.tracks.length && !r.artists.length) return [head, bar, note('Not enough listening in this period yet.')];
+      return [head, bar, el('h2', '', 'Artists'), el('div', 'tiles', r.artists.map(a => tile(a, () => playList(a)))), el('h2', '', 'Songs'),
+        el('div', 'list', r.tracks.map((t, i) => { const x = row(t, null, () => playFrom(r.tracks.slice(i))); x.insertBefore(el('span', 'rank', String(i + 1)), x.firstChild); return x; }))];
+    },
+    async addto() {
+      const t = S && S.track, head = el('div', 'head', [el('button', 'pill', 'Back', () => show('now')), el('h2', '', 'Add to playlist'), el('small', '', t ? t.title : '')]);
+      if (!t) return [head, note('Play a song first.')];
+      if (!player.has('playlist-modify-private') || !player.has('playlist-modify-public')) return [head].concat(permission('To add songs to your playlists, Spotify needs your OK once more.'));
+      const ls = await player.ownLists();
+      if (!ls.length) return [head, note('You have no playlists of your own yet. Make one in Spotify first.')];
+      return [head, el('div', 'list', ls.map(l => row({ title: l.title, artist: l.sub, art: l.art }, null, async () => {
+        if (adding) return;
+        adding = true;
+        const ok = await act(null, () => player.addTo(l, t));
+        adding = false;
+        if (ok) { toast('Added to ' + l.title); show('now'); }
+      })))];
+    },
+    async sleep() {
+      const head = el('div', 'head', [el('button', 'pill', 'Back', () => show('now')), el('h2', '', 'Sleep timer')]);
+      const choose = (label, v) => el('button', 'pill', label, () => { setSleep(v); toast('Music will stop ' + (v.song ? 'after this song' : 'in ' + label)); show('now'); });
+      const out = [head, note(sleeping ? sleeping.song ? 'Stopping after this song.' : 'Stopping in ' + minutesLeft() + ' min.' : 'Pause the music after:'),
+        el('div', 'bar big', [15, 30, 45, 60].map(m => choose(m + ' minutes', { at: Date.now() + m * 60000 })).concat(S ? choose('End of this song', { song: S.track.uri }) : []))];
+      if (sleeping) out.push(el('button', 'pill solid', 'Turn off timer', () => { setSleep(null); toast('Sleep timer off'); show('now'); }));
+      return out;
     },
     async search() {
       const q = $('q').value.trim();
       if (!q) return [note('Type a song, artist or playlist. Tap a result to play it, or add it to the queue.')];
       const r = await player.search(q);
-      if (!r.tracks.length && !r.playlists.length) return [note('Nothing found for “' + q + '”.')];
+      if (!r.tracks.length && !r.playlists.length && !r.albums.length) return [note('Nothing found for “' + q + '”.')];
       return [r.tracks.length ? el('h2', '', 'Songs') : null, el('div', 'list', r.tracks.map(t => row(t, el('button', 'pill', 'Add to queue', async () => { if (await act(null, () => player.enqueue(t))) toast('Added to queue'); })))),
-        r.playlists.length ? el('h2', '', 'Playlists') : null, el('div', 'tiles', r.playlists.map(l => tile(l, () => playList(l))))];
+        r.albums.length ? el('h2', '', 'Albums') : null, el('div', 'tiles', r.albums.map(l => tile(l, () => openList(l)))),
+        r.playlists.length ? el('h2', '', 'Playlists') : null, el('div', 'tiles', r.playlists.map(l => tile(l, () => openList(l))))];
     },
     async queue() {
       const q = await player.queue();
@@ -248,7 +378,7 @@
     },
     async settings() {
       const inn = spotify && spotify.signedIn(), out = [el('h2', '', 'Settings')];
-      if (inn) out.push(set('Spotify', 'Connected', 'Sign out', () => { spotify.signOut(); S = null; player = window.DemoPlayer; sync(); show('settings'); }));
+      if (inn) out.push(set('Spotify', 'Connected', 'Sign out', () => { spotify.signOut(); S = null; player = window.DemoPlayer; setSleep(null); store.set('last', 'null'); store.set('pins', '[]'); drawQuick(); sync(); show('settings'); }));
       else if (framed) out.push(note('You are looking at a preview with sample songs. Spotify sign-in works once this runs at its own web address.'));
       else {
         const c = el('input', '', []); c.id = 'cid'; c.placeholder = 'Spotify Client ID'; c.value = clientId; c.autocomplete = 'off'; c.setAttribute('aria-label', 'Spotify Client ID');
@@ -260,6 +390,24 @@
       }
       const dim = store.get('night-dim', 'on') === 'on';
       out.push(set('Dim at night', 'Darker screen from 11 pm to 7 am', dim ? 'On' : 'Off', () => { store.set('night-dim', dim ? 'off' : 'on'); tick(); show('settings'); }));
+      const place = read('place', null), unit = store.get('unit', 'C');
+      if (place) {
+        const w = set('Weather on clock', place.name + (place.area ? ', ' + place.area : '') + '. Weather data by Open-Meteo.com', unit === 'C' ? '°C' : '°F', () => { store.set('unit', unit === 'C' ? 'F' : 'C'); weatherAt = 0; show('settings'); });
+        w.appendChild(el('button', 'pill', 'Remove', () => { store.set('place', 'null'); weatherAt = 0; show('settings'); }));
+        out.push(w);
+      } else {
+        const town = el('input', '', []), found = el('div', 'bar', []); town.id = 'town'; town.placeholder = 'Your town or city'; town.autocomplete = 'off'; town.setAttribute('aria-label', 'Town for the weather');
+        const look = async () => {
+          if (!town.value.trim()) return toast('Type your town first');
+          try {
+            const r = await window.Weather.find(town.value.trim()); found.textContent = '';
+            if (!r.length) return toast('No town found with that name');
+            r.forEach(p => found.appendChild(el('button', 'pill', p.name + (p.area ? ', ' + p.area : ''), () => { store.set('place', JSON.stringify(p)); weatherAt = 0; toast('Weather set to ' + p.name); show('settings'); })));
+          } catch (e) { problem(e); }
+        };
+        town.addEventListener('keydown', e => { if (e.key === 'Enter') look(); });
+        out.push(el('div', 'set', [el('span', '', ['Weather on clock', el('small', '', 'Weather data by Open-Meteo.com')])]), el('div', 'find', [town, el('button', 'pill', 'Find', look)]), found);
+      }
       const move = d => () => { shift = Math.max(-5000, Math.min(5000, shift + d)); store.set('lyrics-shift', shift); show('settings'); };
       const timing = set('Lyrics timing', shift ? Math.abs(shift) / 1000 + ' s ' + (shift > 0 ? 'earlier' : 'later') : 'Matches the song. Adjust if your speaker lags', 'Later', move(-250));
       timing.appendChild(el('button', 'pill', 'Earlier', move(250)));
@@ -275,7 +423,7 @@
   async function show(v) {
     const same = v === view, mine = ++ticket; view = v;
     document.querySelectorAll('.view').forEach(s => { s.hidden = s.id !== v; });
-    document.querySelectorAll('#rail button').forEach(b => { const on = b.dataset.view === (v === 'liked' ? 'library' : v); b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+    document.querySelectorAll('#rail button').forEach(b => { const on = b.dataset.view === ({ liked: 'library', open: 'library', top: 'library', addto: 'now', sleep: 'now' }[v] || v); b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
     if (v === 'lyrics') { loadLyrics(); $('lines').dataset.moved = ''; follow(); }
     if (!views[v]) return;
     const body = $(v).querySelector('.body');
@@ -290,17 +438,18 @@
     body.textContent = ''; kids.forEach(k => k && body.appendChild(k));
   }
 
-  function idle(on) { if ($('idle').hidden === on) { $('idle').hidden = !on; if (on) drift(); } }
-  function drift() { const b = $('idlebox').style; b.top = 12 + Math.random() * 42 + '%'; b.left = 6 + Math.random() * 30 + '%'; }
+  function idle(on) { if ($('idle').hidden === on) { $('idle').hidden = !on; if (on) { drawIdle(); drift(); } } }
+  function drift() { const b = $('idlebox'); b.style.top = 20 + Math.random() * Math.max(0, innerHeight - b.offsetHeight - 40) + 'px'; b.style.left = 20 + Math.random() * Math.max(0, innerWidth - b.offsetWidth - 40) + 'px'; }
   let minute = -1;
   function tick() {
     const d = new Date(), h = d.getHours(), t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[ap]\.?m\.?$/i, '');
     $('clock').textContent = $('idletime').textContent = t;
     $('idledate').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
     $('dim').classList.toggle('on', store.get('night-dim', 'on') === 'on' && (h >= 23 || h < 7) && Date.now() - lastTouch > 20000);
-    if (d.getMinutes() !== minute) { minute = d.getMinutes(); if (!$('idle').hidden) drift(); } // moves each minute so nothing burns in
+    if (d.getMinutes() !== minute) { minute = d.getMinutes(); if (!$('idle').hidden) { drawIdle(); drift(); } } // moves each minute so nothing burns in
     if (!(S && S.playing) && Date.now() - lastActive > 120000) idle(true);
     if (S && S.playing && !seeking && view === 'now') drawSeek(progress());
+    sleepTick();
   }
 
   let lastTouch = Date.now();
@@ -309,7 +458,7 @@
 
   $('tabs').innerHTML = [['now', 'Now playing'], ['lyrics', 'Lyrics'], ['library', 'Library'], ['search', 'Search'], ['queue', 'Queue'], ['devices', 'Devices']].map(t => `<button id="tab-${t[0]}" data-view="${t[0]}" aria-label="${t[1]}">${icon(t[0])}</button>`).join('');
   ['shuffle', 'prev', 'next', 'repeat', 'like'].forEach(n => { $(n).innerHTML = icon(n); });
-  $('lprev').innerHTML = icon('prev'); $('lnext').innerHTML = icon('next'); $('tab-settings').innerHTML = icon('settings'); $('volicon').innerHTML = icon('volume'); $('device').innerHTML = icon('devices') + '<span></span>';
+  $('lprev').innerHTML = icon('prev'); $('lnext').innerHTML = icon('next'); $('tab-settings').innerHTML = icon('settings'); $('volicon').innerHTML = icon('volume'); $('addto-open').innerHTML = icon('add'); $('sleep-open').innerHTML = icon('sleep') + '<span></span>'; $('burst').innerHTML = icon('like'); $('device').innerHTML = icon('devices') + '<span></span>';
   document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
 
   $('play').onclick = () => { const p = S && S.playing; act({ playing: !p }, () => p ? player.pause() : player.play()); };
@@ -319,7 +468,24 @@
   $('prev').onclick = () => act(null, () => player.prev());
   $('shuffle').onclick = () => { const v = !(S && S.shuffle); act({ shuffle: v }, () => player.shuffle(v)); };
   $('repeat').onclick = () => { const v = { off: 'context', context: 'track', track: 'off' }[S ? S.repeat : 'off']; act({ repeat: v }, () => player.repeat(v)); };
-  $('like').onclick = () => { if (!S) return; const v = !S.liked, t = S.track; act({ liked: v }, () => player.like(t, v)).then(ok => { if (ok) toast(v ? 'Added to Liked Songs' : 'Removed from Liked Songs'); }); };
+  const setLike = v => { const t = S.track; act({ liked: v }, () => player.like(t, v)).then(ok => { if (ok) toast(v ? 'Added to Liked Songs' : 'Removed from Liked Songs'); }); };
+  $('like').onclick = () => { if (S) setLike(!S.liked); };
+  // Swipe the cover to skip, double-tap it to like
+  let grab = null, tapped = 0;
+  const art = $('art'), slide = x => { art.style.transform = x ? 'translateX(' + x + 'px)' : ''; };
+  $('cover').addEventListener('pointerdown', e => { if (!S) return; grab = { x: e.clientX, y: e.clientY }; art.style.transition = 'none'; try { $('cover').setPointerCapture(e.pointerId); } catch (x) { /* fine without */ } });
+  $('cover').addEventListener('pointermove', e => { if (grab) slide((e.clientX - grab.x) * .6); });
+  $('cover').addEventListener('pointercancel', () => { grab = null; art.style.transition = ''; slide(0); });
+  $('cover').addEventListener('pointerup', e => {
+    if (!grab) return;
+    const dx = e.clientX - grab.x, dy = e.clientY - grab.y; grab = null; art.style.transition = ''; slide(0);
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) { tapped = 0; $(dx < 0 ? 'next' : 'prev').click(); return; }
+    if (Math.abs(dx) > 12 || Math.abs(dy) > 12) return;
+    if (Date.now() - tapped > 350) { tapped = Date.now(); return; }
+    tapped = 0; if (!S) return;
+    const b = $('burst'); b.className = ''; void b.offsetWidth; b.className = 'go';
+    S.liked ? toast('Already in Liked Songs') : setLike(true);
+  });
   $('seek').oninput = e => { seeking = true; drawSeek(e.target.value / 1000 * S.track.duration); };
   $('seek').onchange = e => { const ms = e.target.value / 1000 * S.track.duration; seeking = false; act({ progress: ms }, () => player.seek(ms)); };
   $('volume').oninput = e => { sliding = true; e.target.style.setProperty('--p', e.target.value + '%'); };
@@ -343,6 +509,7 @@
       try { await spotify.finishLogin(); } catch (e) { problem(e); }
       if (spotify.signedIn()) player = spotify;
     }
+    drawQuick(); drawSleep();
     sync();
   }
   start();

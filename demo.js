@@ -24,7 +24,9 @@ window.DemoPlayer = (function () {
     T('8', 'Headlights', 'Mara Vey', 'Salt Roads', 'road', 219)
   ];
   const lists = [['Evening drive', 'road'], ['Slow mornings', 'leaf'], ['Room to think', 'glass'], ['Dinner with friends', 'fig'], ['City after dark', 'city'], ['By the water', 'tide'], ['Loud ones', 'orbit'], ['Summer leftovers', 'dune']]
-    .map((l, i) => ({ uri: 'demo:list:' + i, title: l[0], sub: 24 + i * 7 + ' songs', art: art[l[1]] }));
+    .map((l, i) => ({ uri: 'demo:list:' + i, kind: 'playlists', title: l[0], sub: '8 songs', art: art[l[1]] }));
+  const albums = [0, 1, 2, 3, 4, 6].map(i => ({ uri: 'demo:album:' + i, kind: 'albums', title: tracks[i].album, sub: tracks[i].artist, art: tracks[i].art }));
+  const inside = l => { const n = +l.uri.split(':')[2]; return l.kind === 'albums' ? tracks.filter(t => t.album === l.title) : tracks.slice(n).concat(tracks.slice(0, n)); };
   let devices = [{ id: 'a', name: 'Bedroom speaker', type: 'Speaker', active: true }, { id: 'b', name: 'Phone', type: 'Smartphone', active: false }, { id: 'c', name: 'Laptop', type: 'Computer', active: false }];
   let i = 0, extra = [], current = tracks[0], playing = true, pos = 74000, at = Date.now(), shuffle = false, repeat = 'off', vol = 55;
   // Written for this demo
@@ -39,6 +41,11 @@ window.DemoPlayer = (function () {
   const start = n => { i = n; current = tracks[n]; playing = true; set(0); };
   return {
     demo: true,
+    has: () => true,
+    async albums() { return albums; },
+    async songs(l, offset) { const t = inside(l); return { total: t.length, tracks: t.slice(offset) }; },
+    async top(range) { const t = range === 'short_term' ? tracks : tracks.slice().reverse(); return { artists: t.slice(0, 5).map(x => ({ uri: 'demo:artist:' + tracks.indexOf(x), title: x.artist, sub: 'Artist', art: x.art })), tracks: t }; },
+    async ownLists() { return lists; }, async addTo() {},
     async state() {
       if (now() >= current.duration) repeat === 'track' ? set(0) : go(1);
       return { playing, progress: now(), track: current, shuffle, repeat, liked: !!liked[current.id], device: devices.find(d => d.active).name, volume: vol };
@@ -57,11 +64,11 @@ window.DemoPlayer = (function () {
     async recent() { return tracks.slice(2, 8); },
     async search(q) {
       const m = s => s.toLowerCase().includes(q.toLowerCase());
-      return { tracks: tracks.filter(t => m(t.title + ' ' + t.artist)), playlists: lists.filter(l => m(l.title)) };
+      return { tracks: tracks.filter(t => m(t.title + ' ' + t.artist)), albums: albums.filter(a => m(a.title + ' ' + a.sub)), playlists: lists.filter(l => m(l.title)) };
     },
     async devices() { return devices; },
     async transfer(id) { devices = devices.map(d => Object.assign({}, d, { active: d.id === id })); },
-    async playContext(uri) { start(+uri.split(':')[2]); },
+    async playContext(uri, offset) { offset && offset.uri ? start(tracks.findIndex(t => t.uri === offset.uri)) : start(+uri.split(':')[2]); },
     async liked(offset) { const l = tracks.filter(t => liked[t.id]); return { total: l.length, tracks: l.slice(offset) }; },
     async playTracks(ts) { start(tracks.findIndex(x => x.id === ts[0].id)); extra = ts.slice(1); },
     async playTrack(t) { start(tracks.findIndex(x => x.id === t.id)); }
