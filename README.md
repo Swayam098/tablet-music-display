@@ -14,7 +14,16 @@ Spotify sign-ins last 6 months. After that the tablet asks you to sign in again.
 Other Spotify accounts must be added under User Management in the dashboard (up to 5), or Spotify answers with error 403.
 
 ## Tablet app
-`music-display.apk` is a small Android app that shows the page full screen, keeps the screen on, opens at startup and lets the volume slider work. Its source is in `tablet-app`.
+**[Download Music Display 2.1 (APK)](https://github.com/Swayam098/tablet-music-display/releases/download/v2.1/music-display.apk)**, or see [all releases](https://github.com/Swayam098/tablet-music-display/releases).
+
+It shows the page full screen, keeps the screen on, opens at startup, lets the volume slider work, and plays the songs you pick through the tablet's own Spotify app. Made for a Fire HD 8 (8th generation) and needs Android 8 or newer.
+
+1. Install Spotify on the tablet and sign in.
+2. Open the APK on the tablet and install it.
+3. In Music Display, open Settings and connect Spotify.
+4. Open Devices, tap **This tablet**, and agree if Spotify asks.
+
+The APK opens this repository's own page and uses its Client ID, so it works only for the owner's Spotify account and accounts they have added. To make your own, change `HOME` in `MainActivity.java`, `CLIENT_ID` in `TabletSpotify.java` and `config.js`, build with `tablet-app/build.sh`, and add your package name and SHA1 fingerprint in the Spotify dashboard.
 
 ## Files
 - `app.js`: screens and controls
