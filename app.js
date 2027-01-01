@@ -212,20 +212,47 @@
   }
   // After picking a song, show it at once and look often until Spotify reports it too.
   // Without a known song (next, a whole playlist) just look often until the song changes.
+  // Some players accept "play this" and then ignore it, though pausing and skipping work. So if nothing
+  // changes: pause and ask again, and after that put the song next in the queue and skip to it.
   let coming = null;
+  const picks = [], rest = ms => new Promise(r => setTimeout(r, ms));
+  const HOW = ['first try', 'after a pause', 'through the queue'];
+  function pickNote(c, words) { picks.unshift(new Date().toLocaleTimeString() + ' ' + (c.song ? c.song.title : 'playlist') + ': ' + words); picks.length = Math.min(picks.length, 5); }
   function arrived(s) {
     if (!coming) return true;
-    const c = coming, now = s && s.track, done = now && (c.song ? now.uri === c.song.uri || (now.title === c.song.title && now.uri !== c.old) : now.uri !== c.old);
-    if (done) { coming = null; return true; }
-    if (Date.now() < c.until) return !c.song;
+    const c = coming, now = s && s.track;
+    const done = now && (c.song ? now.uri === c.song.uri || (now.title === c.song.title && now.uri !== c.old) : now.uri !== c.old || (c.context && same(s.context, c.context)));
+    if (done) {
+      coming = null;
+      if (c.run) pickNote(c, 'started, ' + HOW[c.step] + ', ' + Math.round((Date.now() - c.at) / 1000) + ' s');
+      if (c.step === 1) { const r = read('route', {}); r[S.device] = 1; store.set('route', JSON.stringify(r)); } // start with the pause next time
+      return true;
+    }
+    if (Date.now() < c.until) {
+      if (c.run && Date.now() >= c.next && c.step < (c.song ? 2 : 1)) { c.step++; c.next = Date.now() + 5000; push(c); }
+      return !c.song;
+    }
     coming = null;
-    if (c.song && now && now.uri === c.old) toast('Spotify did not start that song. Try it once more');
+    if (c.run) pickNote(c, 'ignored by ' + S.device);
+    if (c.run && now && now.uri === c.old) toast('The Spotify app on ' + S.device + ' is not responding. Open it once, then try again');
     return true;
   }
-  async function launch(run, song) {
-    const before = S;
-    if (!player.demo) coming = { song: song || null, old: S ? S.track.uri : '', until: Date.now() + 8000 };
-    const mine = coming, ok = await act(song && S ? { track: song, progress: 0, playing: true, liked: false } : null, run);
+  async function push(c) {
+    try {
+      if (c.step === 1) {
+        await player.pause().catch(() => {}); await rest(400);
+        if (coming === c) await c.run();
+      } else {
+        await player.enqueue(c.song); await rest(600);
+        if (coming === c) await player.next();
+      }
+    } catch (e) { pickNote(c, HOW[c.step] + ' failed, ' + e.message); }
+  }
+  async function launch(run, song, more) {
+    const before = S, o = more || {}, pauseFirst = !player.demo && !o.once && S && S.playing && read('route', {})[S.device] === 1;
+    if (!player.demo) coming = { song: song || null, context: o.context, old: S ? S.track.uri : '', run: o.once ? null : run, step: pauseFirst ? 1 : 0, at: Date.now(), next: Date.now() + 4500, until: Date.now() + (o.once ? 8000 : song ? 16000 : 11000) };
+    const mine = coming, go = pauseFirst ? async () => { await player.pause().catch(() => {}); await rest(400); if (coming === mine) await run(); } : run;
+    const ok = await act(song && S ? { track: song, progress: 0, playing: true, liked: false } : null, go);
     if (!ok && coming === mine) { coming = null; if (before) { S = before; syncedAt = Date.now(); draw(); } }
     return ok;
   }
@@ -243,7 +270,7 @@
   };
   const tile = (t, go) => el('button', 'tile', [el('i', '', img(t.mid || t.art)), el('b', '', t.title), el('small', '', t.sub || t.artist || '')], go);
   async function playTrack(t) { if (await launch(() => player.playTrack(t), t)) show('now'); }
-  async function playList(l) { if (await launch(() => player.playContext(l.uri))) show('now'); }
+  async function playList(l) { if (await launch(() => player.playContext(l.uri), null, { context: l.uri })) show('now'); }
   // Playing a song from the list carries on down the list
   async function playFrom(ts) { if (await launch(() => player.playTracks(ts.slice(0, 100)), ts[0])) show('now'); }
   async function shuffleLiked(total) {
@@ -284,7 +311,7 @@
   async function playIn(l, t) { if (await launch(() => player.playContext(l.uri, { uri: t.uri }), t)) show('now'); }
   async function shuffleList(l, total) {
     const go = async () => { await player.playContext(l.uri, total > 1 ? { position: Math.floor(Math.random() * total) } : undefined); await player.shuffle(true); };
-    if (await launch(go)) show('now');
+    if (await launch(go, null, { context: l.uri })) show('now');
   }
 
   // Four one-tap playlists on the main screen: the pinned ones, or your first four until you pin some
@@ -320,6 +347,7 @@
   }
   // Spotify refuses "pause" when already paused, and "play" when already playing. Then the wish is met
   async function setPlaying(on) {
+    coming = null; // pressing pause also ends any retrying
     try { await (on ? player.play() : player.pause()); } catch (e) {
       if (e.code !== 'restricted') throw e;
       const s = await player.state();
@@ -348,7 +376,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 15, DAY = 86400000;
+  const VERSION = 16, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -440,7 +468,7 @@
     let why = '';
     if (here) await learn(l.uri).catch(e => { why = e.message; });
     const ts = (seen(l.uri) || { tracks: [] }).tracks;
-    const begin = mixed => async () => { if (await launch(async () => { await player.playContext(l.uri); if (mixed) await player.shuffle(true); })) toast('Playing ' + l.title); };
+    const begin = mixed => async () => { if (await launch(async () => { await player.playContext(l.uri); if (mixed) await player.shuffle(true); }, null, { context: l.uri })) toast('Playing ' + l.title); };
     const bar = el('div', 'bar', [el('button', 'pill solid', here ? 'Start again' : 'Play', begin(false)), el('button', 'pill', 'Shuffle', begin(true)), pinButton]);
     return [head, bar, note(why ? 'Could not get the coming songs: ' + why : ts.length ? 'Songs found so far. Spotify only shares what is coming up in its own playlists, so this list grows as it plays.'
       : 'Press Play and the coming songs will appear here. Spotify does not share the full list of its own playlists with other apps.'),
@@ -532,6 +560,7 @@
           return Object.keys(f).map(id => id + ' = ' + (f[id].list ? f[id].list.title : 'not by Spotify') + (f[id].why ? ' (' + f[id].why + ')' : '')).join(', ') || 'none found yet';
         });
         if (opened) add('Last playlist', opened.list.title + ', ' + (codes ? opened.list.uri + ', ' : '') + (seen(opened.list.uri) ? 'Spotify’s own, ' + seen(opened.list.uri).tracks.length + ' songs found' : 'normal'));
+        picks.forEach(t => add('Song picked', t));
         const no = player.trouble || [];
         if (codes) no.forEach(t => add('Refused', t)); else add('Refused by Spotify', no.length ? no.length + ' recent, see technical details' : 'nothing');
       }
@@ -752,9 +781,9 @@
   $('play').onclick = () => { const p = S && S.playing; act({ playing: !p }, () => setPlaying(!p)); };
   $('lplay').onclick = () => $('play').click(); $('lnext').onclick = () => $('next').click(); $('lprev').onclick = () => $('prev').click();
   ['pointerdown', 'touchmove', 'wheel'].forEach(n => $('lines').addEventListener(n, () => { freeUntil = Date.now() + 5000; $('lines').dataset.moved = ''; }, { passive: true }));
-  $('next').onclick = () => launch(unless(() => player.next(), 'There is no next song. Pick a playlist to keep going'));
+  $('next').onclick = () => launch(unless(() => player.next(), 'There is no next song. Pick a playlist to keep going'), null, { once: true });
   // With no previous song, start this one again, as Spotify itself does
-  $('prev').onclick = () => launch(() => player.prev().catch(e => { if (e.code !== 'restricted') throw e; return player.seek(0); }));
+  $('prev').onclick = () => launch(() => player.prev().catch(e => { if (e.code !== 'restricted') throw e; return player.seek(0); }), null, { once: true });
   $('shuffle').onclick = () => { const v = !(S && S.shuffle); act({ shuffle: v }, unless(() => player.shuffle(v), 'Shuffle is not available for what is playing')); };
   $('repeat').onclick = () => { const v = { off: 'context', context: 'track', track: 'off' }[S ? S.repeat : 'off']; act({ repeat: v }, unless(() => player.repeat(v), 'Repeat is not available for what is playing')); };
   const setLike = v => { const t = S.track; act({ liked: v }, () => player.like(t, v)).then(ok => { if (ok) toast(v ? 'Added to Liked Songs' : 'Removed from Liked Songs'); }); };

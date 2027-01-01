@@ -78,6 +78,15 @@ window.SpotifyPlayer = function (clientId) {
   const album = a => ({ id: a.id, uri: a.uri, kind: 'albums', title: a.name, sub: (a.artists || []).map(x => x.name).join(', '), art: mid(a.images) });
   const person = a => ({ id: a.id, name: a.name, uri: a.uri, title: a.name, sub: 'Artist', art: mid(a.images) });
   const E = encodeURIComponent, likes = {};
+  // Name the device that is playing: a bare "play" is sometimes accepted and then ignored
+  let deviceId = '';
+  const begin = async body => {
+    if (!deviceId) return call('PUT', '/me/player/play', body);
+    try { return await call('PUT', '/me/player/play?device_id=' + E(deviceId), body); } catch (e) {
+      if (e.code !== 'http404') throw e;
+      deviceId = ''; return call('PUT', '/me/player/play', body);
+    }
+  };
   const history50 = () => keep('recent', async () => (await call('GET', '/me/player/recently-played?limit=50')).items.filter(x => x.track));
   const put = (p, b) => call('PUT', p, b);
 
@@ -112,6 +121,7 @@ window.SpotifyPlayer = function (clientId) {
         call('GET', '/me/library/contains?uris=' + E(t.uri)).then(r => { likes[t.uri] = !!r[0]; }, () => {});
       }
       const d = s.device || {};
+      deviceId = d.id || '';
       return { context: s.context ? s.context.uri : '', playing: s.is_playing, progress: s.progress_ms || 0, track: t, shuffle: s.shuffle_state, repeat: s.repeat_state, liked: likes[t.uri], device: d.name || 'Choose a device', type: d.type || '', no: (s.actions && s.actions.disallows) || {}, volume: d.supports_volume === false ? null : d.volume_percent };
     },
     play: () => put('/me/player/play'), pause: () => put('/me/player/pause'),
@@ -141,7 +151,7 @@ window.SpotifyPlayer = function (clientId) {
     },
     async devices() { return (await call('GET', '/me/player/devices')).devices.filter(d => d.id && !d.is_restricted).map(d => ({ id: d.id, name: d.name, type: d.type, active: d.is_active })); },
     transfer: id => put('/me/player', { device_ids: [id] }),
-    playContext: (uri, offset) => put('/me/player/play', offset ? { context_uri: uri, offset } : { context_uri: uri }),
+    playContext: (uri, offset) => begin(offset ? { context_uri: uri, offset } : { context_uri: uri }),
     albums: () => keep('albums', async () => (await call('GET', '/me/albums?limit=50')).items.map(x => x.album).filter(Boolean).map(album)),
     songs: async (l, offset) => {
       const r = await call('GET', '/' + l.kind + '/' + E(l.id) + (l.kind === 'albums' ? '/tracks' : '/items') + '?limit=50&offset=' + offset);
@@ -172,7 +182,7 @@ window.SpotifyPlayer = function (clientId) {
       const r = await call('GET', '/me/tracks?limit=50&offset=' + offset);
       return { total: r.total, tracks: r.items.map(x => x.track).filter(Boolean).map(track) };
     },
-    playTracks: ts => put('/me/player/play', { uris: ts.map(t => t.uri) }),
-    playTrack: t => put('/me/player/play', { uris: [t.uri] })
+    playTracks: ts => begin({ uris: ts.map(t => t.uri) }),
+    playTrack: t => begin({ uris: [t.uri] })
   };
 };
