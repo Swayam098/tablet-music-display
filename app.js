@@ -361,7 +361,7 @@
       }
     }).catch(problem);
   }
-  const oldApp = () => !!window.tabletVolume && (typeof window.tabletVolume.appVersion !== 'function' || window.tabletVolume.appVersion() < 5);
+  const oldApp = () => !!window.tabletVolume && (typeof window.tabletVolume.appVersion !== 'function' || window.tabletVolume.appVersion() < 6);
   const permission = why => [note(why), el('button', 'pill solid', 'Allow in Spotify', () => spotify.login().catch(problem))];
   // Artist page
   let singer = null;
@@ -445,7 +445,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 23, DAY = 86400000;
+  const VERSION = 24, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));

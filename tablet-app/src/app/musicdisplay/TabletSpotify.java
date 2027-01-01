@@ -42,6 +42,7 @@ class TabletSpotify {
                     private boolean told;
                     @Override public void onConnected(SpotifyAppRemote r) {
                         if (closed) { SpotifyAppRemote.disconnect(r); return; }
+                        if (remote == r) return; // the kit can say so again when the sign-in state changes
                         remote = r; told = true; listen(r); answer(id, true, "");
                     }
                     @Override public void onFailure(Throwable e) {

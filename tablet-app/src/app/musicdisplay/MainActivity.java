@@ -2,6 +2,7 @@ package app.musicdisplay;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.os.Bundle;
@@ -33,6 +34,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        rememberCrashes();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         web = new WebView(this);
@@ -68,6 +70,31 @@ public class MainActivity extends Activity {
         synchronized (errors) {
             errors.addFirst(m.length() > 180 ? m.substring(0, 180) : m);
             while (errors.size() > 8) errors.removeLast();
+        }
+    }
+
+    /** If the app ever stops by surprise, keep the reason for the "Check for problems" screen of the next start. */
+    private void rememberCrashes() {
+        final SharedPreferences kept = getSharedPreferences("crash", MODE_PRIVATE);
+        String last = kept.getString("last", null);
+        if (last != null) { note("Last stop: " + last); kept.edit().remove("last").apply(); }
+        final Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
+        if (before instanceof Recorder) return;
+        Thread.setDefaultUncaughtExceptionHandler(new Recorder(kept, before));
+    }
+    static String shortTrace(Throwable e) {
+        Throwable root = e;
+        while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+        StringBuilder b = new StringBuilder(root.getClass().getSimpleName() + " " + root.getMessage());
+        for (int i = 0; i < Math.min(3, root.getStackTrace().length); i++) { StackTraceElement s = root.getStackTrace()[i]; b.append(" @").append(s.getClassName().replaceAll(".*[.]", "")).append('.').append(s.getMethodName()); }
+        return b.toString();
+    }
+    private static class Recorder implements Thread.UncaughtExceptionHandler {
+        private final SharedPreferences kept; private final Thread.UncaughtExceptionHandler next;
+        Recorder(SharedPreferences k, Thread.UncaughtExceptionHandler n) { kept = k; next = n; }
+        @Override public void uncaughtException(Thread t, Throwable e) {
+            try { kept.edit().putString("last", shortTrace(e)).commit(); } catch (Throwable ignored) { /* stopping anyway */ }
+            if (next != null) next.uncaughtException(t, e);
         }
     }
 
@@ -129,7 +156,7 @@ public class MainActivity extends Activity {
     static class Volume {
         private final AudioManager audio;
         Volume(AudioManager a) { audio = a; }
-        @JavascriptInterface public int appVersion() { return 5; }
+        @JavascriptInterface public int appVersion() { return 6; }
         @JavascriptInterface public String protection() { return Protection.status; }
         @JavascriptInterface public String lastErrors() {
             StringBuilder b = new StringBuilder();
