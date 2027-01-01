@@ -119,7 +119,9 @@ window.SpotifyPlayer = function (clientId) {
       return (await history50()).map(x => track(x.track)).filter(t => !seen[t.uri] && (seen[t.uri] = true)).slice(0, 12);
     },
     // Playlists that recent songs were played from, on any device
-    sources: async () => (await history50()).map(x => x.context && x.context.type === 'playlist' ? x.context.uri : '').filter(Boolean),
+    origins: async () => (await history50()).map(x => x.context ? x.context.uri || x.context.type : ''),
+    sources: async () => (await history50()).map(x => x.context && x.context.uri || '').filter(u => /playlist:/.test(u)),
+    account: async () => { const m = await keep('me', () => call('GET', '/me')); return m.display_name || m.id; },
     playlist: async uri => {
       const p = await call('GET', '/playlists/' + E(uri.split(':').pop()) + '?fields=' + E('id,uri,name,images,owner(id)'));
       return Object.assign(list(p), { sub: 'Made by Spotify' });

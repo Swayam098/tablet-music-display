@@ -282,7 +282,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 8, DAY = 86400000;
+  const VERSION = 9, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -310,17 +310,20 @@
     const uris = live.concat(await player.sources().catch(() => []));
     uris.forEach(u => { if (!all[idOf(u)]) all[idOf(u)] = { at: 0, last: 0 }; });
     live.forEach(u => { all[idOf(u)].last = Date.now(); });
-    const stale = Object.keys(all).filter(id => Date.now() - all[id].at > DAY).slice(0, 8);
+    // IDs of Spotify's own playlists start with 37i9dQ. Show those whatever the lookup says
+    const official = id => id.indexOf('37i9dQ') === 0;
+    const basic = id => ({ id, uri: 'spotify:playlist:' + id, kind: 'playlists', title: 'Spotify playlist', sub: 'Made by Spotify', art: live.some(u => idOf(u) === id) ? S.track.mid || S.track.art : '' });
+    const stale = Object.keys(all).filter(id => Date.now() - all[id].at > DAY || (official(id) && !all[id].list)).slice(0, 8);
     await Promise.all(stale.map(async id => {
       const e = all[id];
       try {
         const l = await player.playlist('spotify:playlist:' + id);
-        e.list = l.own === 'spotify' ? l : null; e.at = Date.now();
+        e.list = l.own === 'spotify' || official(id) || e.added ? l : null; e.at = Date.now(); e.why = '';
       } catch (x) {
-        if (x.code !== 'http404' && x.code !== 'http403') return; // try again next time
-        // Spotify's own playlist IDs start this way. It can still be played even if its name is withheld
-        if (!e.list && id.indexOf('37i9dQ') === 0) e.list = { id, uri: 'spotify:playlist:' + id, kind: 'playlists', title: 'Spotify playlist', sub: 'Made by Spotify', art: live.some(u => idOf(u) === id) ? S.track.mid || S.track.art : '' };
-        e.at = Date.now();
+        e.why = x.message;
+        // It can still be played even if its name is withheld
+        if (!e.list && (official(id) || e.added)) e.list = basic(id);
+        if (x.code === 'http404' || x.code === 'http403') e.at = Date.now(); // anything else: look again next time
       }
     }));
     if (from !== player) return [];
@@ -328,6 +331,20 @@
     ids.slice(60).forEach(id => delete all[id]);
     store.set('found', JSON.stringify(all));
     return ids.filter(id => all[id] && all[id].list).map(id => all[id].list);
+  }
+  function linkBox() {
+    const i = el('input', '', []); i.id = 'link'; i.placeholder = 'Or add a Spotify playlist link'; i.autocomplete = 'off'; i.setAttribute('aria-label', 'Spotify playlist link');
+    const go = () => addLink(i.value).catch(problem);
+    i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    return el('div', 'find', [i, el('button', 'pill', 'Add', go)]);
+  }
+  async function addLink(text) {
+    const m = text.match(/playlist[\/:]([A-Za-z0-9]{16,40})/) || text.trim().match(/^([A-Za-z0-9]{22})$/);
+    if (!m) return toast('That is not a Spotify playlist link');
+    const all = read('found', {}); all[m[1]] = { at: 0, last: Date.now(), added: true };
+    store.set('found', JSON.stringify(all));
+    const ls = await collect();
+    toast(ls.some(l => l.id === m[1]) ? 'Added to your Library' : 'Could not add that playlist'); show('library');
   }
   let source = '';
   function newSource() {
@@ -411,7 +428,7 @@
   function idleBar() { if (S) $('idlebar').firstChild.style.width = progress() / S.track.duration * 100 + '%'; }
 
   const views = {
-    // Nothing private here: no sign-in keys, so a photo of it is safe to share
+    // No sign-in keys here, so a photo of it is safe to share with a helper
     async check() {
       const real = !player.demo, chrome = (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || 'unknown', facts = [];
       const add = (k, v) => facts.push(el('li', '', [el('b', '', k), ' ' + v]));
@@ -422,8 +439,17 @@
       if (real) {
         add('Permissions', ['user-top-read', 'playlist-modify-private', 'playlist-modify-public'].every(s => player.has(s)) ? 'all allowed' : 'some missing: sign out and connect again');
         const line = async (name, run) => { try { add(name, await run()); } catch (e) { add(name, 'failed: ' + e.message); } };
+        await line('Signed in as', () => player.account());
         await line('Playing now', async () => { const s = await player.state(); return s ? (s.playing ? 'yes' : 'paused') + ' on ' + s.device + ', from ' + (s.context || 'no playlist') : 'nothing'; });
         await line('Coming songs', async () => { const q = await player.queue(); return q.length + ' songs, ' + new Set(q.map(t => t.uri)).size + ' different'; });
+        await line('Songs came from', async () => {
+          const n = {}; (await player.origins()).forEach(u => { const k = !u ? 'nothing named' : /playlist:/.test(u) ? 'playlist ' + idOf(u) : u.split(':').slice(-2)[0]; n[k] = (n[k] || 0) + 1; });
+          return Object.keys(n).map(k => n[k] + ' × ' + k).join(', ') || 'no history';
+        });
+        await line('Spotify playlists', async () => {
+          await collect(); const f = read('found', {});
+          return Object.keys(f).map(id => id + ' = ' + (f[id].list ? f[id].list.title : 'not by Spotify') + (f[id].why ? ' (' + f[id].why + ')' : '')).join(', ') || 'none found yet';
+        });
         if (opened) add('Last playlist', opened.list.title + ', ' + opened.list.uri + ', ' + (seen(opened.list.uri) ? 'Spotify’s own, ' + seen(opened.list.uri).tracks.length + ' songs found' : 'normal'));
         (player.trouble || []).forEach(t => add('Refused', t));
       }
@@ -439,6 +465,7 @@
       return [el('h2', '', 'Your playlists'), el('div', 'tiles', [heart, best].concat(r[0].map(l => tile(l, () => openList(l))))), r[0].length ? null : note('No playlists yet.'),
         player.sources ? el('h2', '', 'Made by Spotify') : null, made.length ? el('div', 'tiles', made.map(l => tile(l, () => openList(l)))) : null,
         player.sources ? note(made.length ? 'Missing one? Play it once in Spotify on any device and it will join these.' : 'Play Discover Weekly, a Daily Mix or any other Spotify playlist once on your phone. It will then appear here to stay.') : null,
+        player.sources ? linkBox() : null,
         r[2].length ? el('h2', '', 'Albums') : null, el('div', 'tiles', r[2].map(l => tile(l, () => openList(l)))),
         r[1].length ? el('h2', '', 'Recently played') : null, el('div', 'tiles', r[1].map(t => tile(t, () => playTrack(t))))];
     },

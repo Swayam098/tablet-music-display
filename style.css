@@ -90,7 +90,7 @@ input[type=range]{touch-action:none}
 .facts{font-size:17px;line-height:1.6;max-width:44em;margin:0 0 20px;padding:0;list-style:none;overflow-wrap:anywhere}
 .facts b{display:inline-block;min-width:11em;font-weight:600}
 h2{font-size:28px;font-weight:700;letter-spacing:-.01em;margin:0 0 18px}
-.tiles+h2,.list+h2,.note+h2{margin-top:36px}
+.tiles+h2,.list+h2,.note+h2,.find+h2{margin-top:36px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));grid-gap:24px 20px}
 .tile{text-align:left;display:block}
 .tile i{display:block;position:relative;padding-top:100%;border-radius:8px;overflow:hidden;background:var(--deep)}
@@ -115,13 +115,13 @@ h2{font-size:28px;font-weight:700;letter-spacing:-.01em;margin:0 0 18px}
 .pill:disabled{opacity:.45}
 .tiles+.note{margin-top:20px}
 .note{color:rgba(255,255,255,.78);max-width:36em;margin-bottom:18px}
-#q,#cid,#town{width:100%;max-width:720px;height:64px;border:0;border-radius:32px;padding:0 28px;font:500 20px Figtree,Roboto,sans-serif;background:#fff;color:#111;margin-bottom:28px;-webkit-appearance:none;user-select:text;-webkit-user-select:text}
+#q,#cid,#town,#link{width:100%;max-width:720px;height:64px;border:0;border-radius:32px;padding:0 28px;font:500 20px Figtree,Roboto,sans-serif;background:#fff;color:#111;margin-bottom:28px;-webkit-appearance:none;user-select:text;-webkit-user-select:text}
 .bar{display:flex;flex-wrap:wrap;margin-bottom:14px}
 .bar .pill{margin:0 12px 12px 0}
 .bar.big .pill{min-height:72px;padding:0 32px;border-radius:36px;font-size:20px}
 .rank{flex:none;width:48px;font-size:18px;font-weight:600;color:rgba(255,255,255,.72);font-variant-numeric:tabular-nums}
 .find{display:flex;max-width:720px;margin-bottom:12px}
-.find #town{flex:1;margin:0 12px 0 0}
+.find input{flex:1;margin:0 12px 0 0}
 .find .pill{min-height:64px;border-radius:32px}
 .set{display:flex;align-items:center;justify-content:space-between;max-width:720px;min-height:84px}
 .set span{flex:1;margin-right:20px}
