@@ -13,6 +13,9 @@ Spotify sign-ins last 6 months. After that the tablet asks you to sign in again.
 
 Other Spotify accounts must be added under User Management in the dashboard (up to 5), or Spotify answers with error 403.
 
+## Tablet app
+`music-display.apk` is a small Android app that shows the page full screen, keeps the screen on, opens at startup and lets the volume slider work. Its source is in `tablet-app`.
+
 ## Files
 - `app.js`: screens and controls
 - `spotify.js`: sign-in and Spotify calls

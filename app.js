@@ -82,8 +82,9 @@
     $('elapsed').textContent = time(ms); $('total').textContent = S ? time(d) : '0:00';
   }
   // Volume. Phones and tablets refuse Spotify's volume control. If this tablet is the one playing,
-  // Fully Kiosk can set the tablet's own volume instead. Stream 3 is media sound on Android.
-  const fullyVolume = () => { try { const v = window.fully.getAudioVolume(3); return typeof v === 'number' && v >= 0 ? v : null; } catch (e) { return null; } };
+  // our Music Display app (see tablet-app) can set its volume instead. Fully Kiosk can too. Stream 3 is media sound.
+  const sound = () => window.tabletVolume || window.fully;
+  const tabletLevel = () => { try { const v = sound().getAudioVolume(3); return typeof v === 'number' && v >= 0 ? v : null; } catch (e) { return null; } };
   function playsHere() {
     if (!S) return false;
     const said = read('here', {})[S.device];
@@ -91,7 +92,7 @@
   }
   function volumeNow() {
     if (!S) return null;
-    return S.volume != null ? S.volume : playsHere() ? fullyVolume() : null;
+    return S.volume != null ? S.volume : playsHere() ? tabletLevel() : null;
   }
   function drawVolume() {
     const v = volumeNow(), none = !!S && v == null;
@@ -300,7 +301,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 11, DAY = 86400000;
+  const VERSION = 12, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -471,7 +472,7 @@
         const line = async (name, run) => { try { add(name, await run()); } catch (e) { add(name, 'failed: ' + e.message); } };
         await line('Signed in as', () => player.account());
         await line('Playing now', async () => { const s = await player.state(); return s ? (s.playing ? 'yes' : 'paused') + ' on ' + s.device + ', from ' + nameOf(s.context) : 'nothing'; });
-        add('Volume', !S ? 'nothing playing' : (S.type || 'device') + ', ' + (S.volume != null ? 'through Spotify' : 'Spotify control refused, ' + (playsHere() ? 'this tablet, Fully ' + (fullyVolume() != null ? 'works' : 'control is off') : 'other device')));
+        add('Volume', !S ? 'nothing playing' : (S.type || 'device') + ', ' + (S.volume != null ? 'through Spotify' : 'Spotify control refused, ' + (playsHere() ? 'this tablet, slider ' + (tabletLevel() != null ? 'works' : 'needs the Music Display app') : 'other device')));
         await line('Coming songs', async () => { const q = await player.queue(); return q.length + ' songs, ' + new Set(q.map(t => t.uri)).size + ' different'; });
         await line('Songs came from', async () => {
           const n = {}; (await player.origins()).forEach(u => { const k = nameOf(u); n[k] = (n[k] || 0) + 1; });
@@ -611,7 +612,7 @@
       }
       if (S && S.volume == null) {
         const here = playsHere();
-        out.push(set('Is “' + S.device + '” this tablet?', !here ? 'Say yes if the music comes from this tablet' : fullyVolume() != null ? 'The volume slider changes this tablet’s sound' : 'For the slider, turn on JavaScript Interface in Fully Kiosk’s Advanced Web Settings', here ? 'Yes' : 'No', () => { const h = read('here', {}); h[S.device] = !here; store.set('here', JSON.stringify(h)); draw(); show('settings'); }));
+        out.push(set('Is “' + S.device + '” this tablet?', !here ? 'Say yes if the music comes from this tablet' : tabletLevel() != null ? 'The volume slider changes this tablet’s sound' : 'For the volume slider, open the display in the free Music Display app', here ? 'Yes' : 'No', () => { const h = read('here', {}); h[S.device] = !here; store.set('here', JSON.stringify(h)); draw(); show('settings'); }));
       }
       const move = d => () => { shift = Math.max(-5000, Math.min(5000, shift + d)); store.set('lyrics-shift', shift); show('settings'); };
       const timing = set('Lyrics timing', shift ? Math.abs(shift) / 1000 + ' s ' + (shift > 0 ? 'earlier' : 'later') : 'Matches the song. Adjust if your speaker lags', 'Later', move(-250));
@@ -701,7 +702,7 @@
   $('seek').oninput = e => { seeking = true; drawSeek(e.target.value / 1000 * S.track.duration); };
   $('seek').onchange = e => { const ms = e.target.value / 1000 * S.track.duration; seeking = false; act({ progress: ms }, () => player.seek(ms)); };
   $('volume').oninput = e => { sliding = true; drawVolume(); if (S && S.volume == null) setHere(+e.target.value); };
-  const setHere = v => { try { window.fully.setAudioVolume(v, 3); } catch (e) { toast('Fully did not allow the volume change'); } };
+  const setHere = v => { try { sound().setAudioVolume(v, 3); } catch (e) { toast('The tablet did not allow the volume change'); } };
   $('volume').onchange = e => {
     const v = +e.target.value; sliding = false;
     if (S.volume == null) { setHere(v); return drawVolume(); }

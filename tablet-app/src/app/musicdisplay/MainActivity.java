@@ -1,0 +1,90 @@
+package app.musicdisplay;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Color;
+import android.media.AudioManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+/** Shows the music display full screen, keeps the screen on, and lets it set the media volume. */
+public class MainActivity extends Activity {
+    static final String HOME = "https://swayam098.github.io/tablet-music-display/";
+    private final Handler handler = new Handler();
+    private final Runnable retry = new Runnable() { @Override public void run() { if (web != null) web.loadUrl(HOME); } };
+    WebView web;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        web = new WebView(this);
+        web.setBackgroundColor(Color.rgb(16, 16, 16));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setTextZoom(100);
+        web.addJavascriptInterface(new Volume((AudioManager) getSystemService(Context.AUDIO_SERVICE)), "tabletVolume");
+        web.setWebViewClient(new Client());
+        setContentView(web);
+        web.loadUrl(HOME);
+    }
+
+    @Override public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onPause() { web.onPause(); super.onPause(); }
+    @Override protected void onDestroy() {
+        handler.removeCallbacks(retry);
+        if (web != null) { web.destroy(); web = null; }
+        super.onDestroy();
+    }
+    /** Back steps out of the Spotify sign-in pages, and otherwise does nothing. */
+    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); }
+
+    private class Client extends WebViewClient {
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest r) {
+            return !"https".equals(r.getUrl().getScheme()); // stay in this window; ignore links to other apps
+        }
+        @Override public void onReceivedError(WebView view, WebResourceRequest r, WebResourceError e) {
+            if (!r.isForMainFrame()) return;
+            view.loadData("<body style='background:#101010;color:#ccc;font:24px sans-serif;text-align:center;padding-top:38vh'>Waiting for the Wi-Fi</body>", "text/html", "utf-8");
+            handler.removeCallbacks(retry);
+            handler.postDelayed(retry, 8000);
+        }
+        /** An old tablet can run out of memory and lose the page. Start it again instead of crashing. */
+        @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail d) {
+            recreate();
+            return true;
+        }
+    }
+
+    /** All that the web page can reach: the media volume, from 0 to 100. */
+    static class Volume {
+        private final AudioManager audio;
+        Volume(AudioManager a) { audio = a; }
+        @JavascriptInterface public int getAudioVolume(int stream) {
+            return Math.round(100f * audio.getStreamVolume(AudioManager.STREAM_MUSIC) / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        }
+        @JavascriptInterface public void setAudioVolume(int level, int stream) {
+            int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(Math.max(0, Math.min(100, level)) * max / 100f), 0);
+        }
+    }
+}
