@@ -282,7 +282,10 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const DAY = 86400000;
+  const VERSION = 7, DAY = 86400000;
+  // Spotify can write the same playlist's address in two ways, so compare the ID at the end
+  const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
+  const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
   const seen = uri => { const e = read('seen', {})[uri]; return e && Date.now() - e.at < DAY ? e : null; };
   function saveSeen(uri, e) {
     const all = read('seen', {}); all[uri] = e;
@@ -290,9 +293,9 @@
     store.set('seen', JSON.stringify(all));
   }
   async function learn(uri) {
-    if (!S || S.context !== uri) return 0;
+    if (!S || !same(S.context, uri)) return 0;
     const now = S.track, q = await player.queue();
-    if (!S || S.context !== uri) return 0;
+    if (!S || !same(S.context, uri)) return 0;
     const e = seen(uri) || { at: Date.now(), tracks: [] }, had = e.tracks.length;
     [now].concat(q).forEach(t => { if (e.tracks.length < 100 && !e.tracks.some(x => x.uri === t.uri)) e.tracks.push({ id: t.id, uri: t.uri, title: t.title, artist: t.artist, art: t.mid || t.art, thumb: t.thumb, duration: t.duration }); });
     saveSeen(uri, e);
@@ -300,24 +303,26 @@
   }
   let heard = '';
   function songChanged() {
-    const key = S ? S.context + S.track.uri : '', uri = S && S.context;
+    const key = S ? S.context + S.track.uri : '', uri = S && keyOf(S.context);
     if (key === heard) return;
     heard = key;
     if (!uri || !seen(uri)) return;
     // Give Spotify a moment to swap in the new queue
-    setTimeout(() => learn(uri).then(n => { if (n && view === 'open' && opened.list.uri === uri) show('open'); }, () => {}), 1500);
+    const look = () => heard === key && learn(uri).then(n => { if (n && view === 'open' && same(opened.list.uri, uri)) show('open'); }, () => {});
+    setTimeout(look, 1500); setTimeout(look, 6000);
   }
   async function playSeen(l, t, list) {
     const go = () => player.playContext(l.uri, { uri: t.uri }).catch(e => { if (e.code === 'device' || e.code === 'login' || e.code === 'limit') throw e; return player.playTracks(list.slice(list.indexOf(t))); });
     if (await act(null, go)) show('now');
   }
   async function spotifyList(l, head, pinButton) {
-    const here = S && S.context === l.uri;
-    if (here) await learn(l.uri).catch(() => {});
+    const here = S && same(S.context, l.uri);
+    let why = '';
+    if (here) await learn(l.uri).catch(e => { why = e.message; });
     const ts = (seen(l.uri) || { tracks: [] }).tracks;
     const begin = mixed => async () => { if (await act(null, async () => { await player.playContext(l.uri); if (mixed) await player.shuffle(true); })) toast('Playing ' + l.title); };
     const bar = el('div', 'bar', [el('button', 'pill solid', here ? 'Start again' : 'Play', begin(false)), el('button', 'pill', 'Shuffle', begin(true)), pinButton]);
-    return [head, bar, note(ts.length ? 'Songs found so far. Spotify only shares what is coming up in its own playlists, so this list grows as it plays.'
+    return [head, bar, note(why ? 'Could not get the coming songs: ' + why : ts.length ? 'Songs found so far. Spotify only shares what is coming up in its own playlists, so this list grows as it plays.'
       : 'Press Play and the coming songs will appear here. Spotify does not share the full list of its own playlists with other apps.'),
       el('div', 'list', ts.map(t => { const r = row(t, null, () => playSeen(l, t, ts)); if (S && S.track.uri === t.uri) r.classList.add('on'); return r; }))];
   }
@@ -370,6 +375,24 @@
   function idleBar() { if (S) $('idlebar').firstChild.style.width = progress() / S.track.duration * 100 + '%'; }
 
   const views = {
+    // Nothing private here: no sign-in keys, so a photo of it is safe to share
+    async check() {
+      const real = !player.demo, chrome = (navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || 'unknown', facts = [];
+      const add = (k, v) => facts.push(el('li', '', [el('b', '', k), ' ' + v]));
+      add('App version', String(VERSION)); add('Browser version', chrome);
+      add('Screen', innerWidth + ' × ' + innerHeight);
+      add('Tablet animations', matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'on');
+      add('Spotify', real ? 'connected' : 'not connected, sample songs');
+      if (real) {
+        add('Permissions', ['user-top-read', 'playlist-modify-private', 'playlist-modify-public'].every(s => player.has(s)) ? 'all allowed' : 'some missing: sign out and connect again');
+        const line = async (name, run) => { try { add(name, await run()); } catch (e) { add(name, 'failed: ' + e.message); } };
+        await line('Playing now', async () => { const s = await player.state(); return s ? (s.playing ? 'yes' : 'paused') + ' on ' + s.device + ', from ' + (s.context || 'no playlist') : 'nothing'; });
+        await line('Coming songs', async () => { const q = await player.queue(); return q.length + ' songs, ' + new Set(q.map(t => t.uri)).size + ' different'; });
+        if (opened) add('Last playlist', opened.list.title + ', ' + opened.list.uri + ', ' + (seen(opened.list.uri) ? 'Spotify’s own, ' + seen(opened.list.uri).tracks.length + ' songs found' : 'normal'));
+        (player.trouble || []).forEach(t => add('Refused', t));
+      }
+      return [el('div', 'head', [el('button', 'pill', 'Back', () => show('settings')), el('h2', '', 'Check for problems')]), el('ul', 'facts', facts), el('button', 'pill', 'Check again', () => show('check'))];
+    },
     async library() {
       const face = el('i', 'heart', []), heart = el('button', 'tile', [face, el('b', '', 'Liked Songs'), el('small', '', 'Songs you’ve liked')], () => show('liked'));
       face.innerHTML = icon('like');
@@ -493,6 +516,9 @@
       out.push(timing);
       out.push(set('Clock screen', 'Appears after 2 minutes with nothing playing', 'Show now', () => { idle(true); manual = true; }));
       out.push(set('Show it while music plays', 'Cover, clock and spinning record after a minute without a touch', ambient() ? 'On' : 'Off', () => { store.set('ambient', ambient() ? 'off' : 'on'); show('settings'); }));
+      const up = set('App version ' + VERSION, 'If something looks old or broken, load the newest version', 'Update', () => location.replace(location.pathname + '?fresh=' + Date.now()));
+      up.appendChild(el('button', 'pill', 'Check for problems', () => show('check')));
+      out.push(up);
       if (document.documentElement.requestFullscreen) out.push(set('Full screen', 'Hide the browser bars', document.fullscreenElement ? 'Exit' : 'Enter', () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => toast('Full screen is not available here')); }));
       return out;
     }
@@ -503,7 +529,7 @@
   async function show(v) {
     const same = v === view, mine = ++ticket; view = v;
     document.querySelectorAll('.view').forEach(s => { s.hidden = s.id !== v; });
-    document.querySelectorAll('#rail button').forEach(b => { const on = b.dataset.view === ({ liked: 'library', open: 'library', top: 'library', addto: 'now', sleep: 'now' }[v] || v); b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+    document.querySelectorAll('#rail button').forEach(b => { const on = b.dataset.view === ({ liked: 'library', open: 'library', top: 'library', addto: 'now', sleep: 'now', check: 'settings' }[v] || v); b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
     if (v === 'lyrics') { loadLyrics(); $('lines').dataset.moved = ''; follow(); }
     if (!views[v]) return;
     const body = $(v).querySelector('.body');

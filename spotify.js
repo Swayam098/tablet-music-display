@@ -4,6 +4,7 @@ window.SpotifyPlayer = function (clientId) {
   const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-recently-played playlist-read-private playlist-read-collaborative user-library-read user-library-modify user-top-read playlist-modify-private playlist-modify-public';
   const redirect = location.origin + location.pathname.replace(/index\.html$/, '');
   let tok = JSON.parse(localStorage.getItem(KEY) || 'null'), refreshing = null, blocked = {};
+  const trouble = []; // recent refusals, for the Check for problems page
   const save = t => { tok = t; t ? localStorage.setItem(KEY, JSON.stringify(t)) : localStorage.removeItem(KEY); };
   const b64 = bytes => btoa(String.fromCharCode.apply(null, bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const rand = () => b64(crypto.getRandomValues(new Uint8Array(48)));
@@ -41,6 +42,7 @@ window.SpotifyPlayer = function (clientId) {
     try { j = JSON.parse(text); } catch (e) { /* control calls can answer with no JSON */ }
     if (!r.ok) {
       const er = (j && j.error) || {};
+      trouble.unshift(new Date().toLocaleTimeString() + ' ' + method + ' ' + path.split('?')[0] + ': ' + r.status + ' ' + (er.reason || '') + ' ' + (er.message || text.slice(0, 80))); trouble.length = Math.min(trouble.length, 6);
       if (r.status === 429) {
         const t = Date.now() + (+r.headers.get('Retry-After') || 10) * 1000;
         blocked[er.reason === 'QUOTA_EXCEEDED' ? spot : 'all'] = t;
@@ -70,7 +72,7 @@ window.SpotifyPlayer = function (clientId) {
   const put = (p, b) => call('PUT', p, b);
 
   return {
-    redirect,
+    redirect, trouble,
     signedIn: () => !!tok,
     // Sign-ins made before a feature was added lack its permission
     has: s => !!tok && (tok.scope || '').split(' ').includes(s),

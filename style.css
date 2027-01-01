@@ -87,6 +87,8 @@ input[type=range]{touch-action:none}
 #lines.timed:after{content:"";display:block;height:60vh}
 #lines.plain{padding-bottom:40px}
 #lines.plain p{font-size:calc(14px + 1.100vw);line-height:1.5}
+.facts{font-size:17px;line-height:1.6;max-width:44em;margin:0 0 20px;padding:0;list-style:none;overflow-wrap:anywhere}
+.facts b{display:inline-block;min-width:11em;font-weight:600}
 h2{font-size:28px;font-weight:700;letter-spacing:-.01em;margin:0 0 18px}
 .tiles+h2,.list+h2{margin-top:36px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));grid-gap:24px 20px}
@@ -188,7 +190,7 @@ h2{font-size:28px;font-weight:700;letter-spacing:-.01em;margin:0 0 18px}
   #idlebox{flex-direction:column-reverse}#idleleft{width:100%;height:auto}#idletime{font-size:27vw;padding:3vh 0}
   #rec{width:54vw;height:54vw;max-width:36vh;max-height:36vh;margin:0 28vw 4vh 0}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important}#spin{animation:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 @media (max-width:520px){.head small{display:none}.head h2{flex:1;font-size:21px;margin:0 10px 0 14px;overflow:hidden;text-overflow:ellipsis}.head .pill{padding:0 18px}}
 @media (orientation:portrait) and (max-width:520px){#quick{display:none}#side{max-width:33vh}#info{margin-top:2vh}#extras{margin-top:0}#volrow{margin-top:0}}
 @media (orientation:landscape) and (max-height:620px){#side{width:calc(92vh - 130px)}#seekrow{margin-top:1vh}#extras{margin-top:0}#volrow{margin-top:0}}
