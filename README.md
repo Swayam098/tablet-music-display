@@ -1,1 +1,18 @@
 # tablet-music-display
+
+A full-screen Spotify remote for an old Fire tablet. It is a static web page with no build step or server.
+Without a Client ID it runs on sample songs.
+
+## Connect Spotify
+1. Host this folder at an HTTPS address.
+2. Create an app at developer.spotify.com/dashboard (needs Premium) and choose Web API.
+3. Add the page's address as a redirect URI. Settings in the app shows the exact text to use.
+4. Put the Client ID in `config.js`, or type it in Settings. Never use the Client Secret.
+
+Spotify sign-ins last 6 months. After that the tablet asks you to sign in again.
+
+## Files
+- `app.js`: screens and controls
+- `spotify.js`: sign-in and Spotify calls
+- `demo.js`: sample songs
+- `config.js`: your Client ID

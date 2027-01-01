@@ -1,0 +1,122 @@
+// Talks to Spotify from the browser. Signs in with PKCE, so no secret is stored anywhere.
+window.SpotifyPlayer = function (clientId) {
+  const API = 'https://api.spotify.com/v1', AUTH = 'https://accounts.spotify.com', KEY = 'spotify-display';
+  const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played playlist-read-private playlist-read-collaborative user-library-read user-library-modify';
+  const redirect = location.origin + location.pathname.replace(/index\.html$/, '');
+  let tok = JSON.parse(localStorage.getItem(KEY) || 'null'), refreshing = null, blocked = {};
+  const save = t => { tok = t; t ? localStorage.setItem(KEY, JSON.stringify(t)) : localStorage.removeItem(KEY); };
+  const b64 = bytes => btoa(String.fromCharCode.apply(null, bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const rand = () => b64(crypto.getRandomValues(new Uint8Array(48)));
+  const fail = (code, msg) => Object.assign(new Error(msg || code), { code });
+
+  async function token(params) {
+    params.client_id = clientId;
+    const r = await fetch(AUTH + '/api/token', { method: 'POST', body: new URLSearchParams(params) });
+    if (!r.ok) {
+      // Only a rejected grant ends the login. Outages and Wi-Fi drops keep it.
+      if (r.status === 400) { save(null); throw fail('login', 'Please sign in to Spotify again'); }
+      throw fail('server', 'Spotify sign-in is not responding');
+    }
+    const j = await r.json();
+    save({ access: j.access_token, refresh: j.refresh_token || (tok && tok.refresh), until: Date.now() + (j.expires_in - 60) * 1000 });
+  }
+  function refresh() {
+    if (!refreshing) {
+      const done = () => { refreshing = null; };
+      refreshing = token({ grant_type: 'refresh_token', refresh_token: tok.refresh });
+      refreshing.then(done, done);
+    }
+    return refreshing;
+  }
+  async function call(method, path, body, retried) {
+    if (!tok) throw fail('login', 'Please sign in to Spotify');
+    // A short rate limit pauses everything. A used-up quota pauses only the feature that hit it.
+    const spot = method + path.split('?')[0], until = Math.max(blocked.all || 0, blocked[spot] || 0);
+    if (Date.now() < until) throw fail('limit', limitText(until));
+    if (Date.now() > tok.until) await refresh();
+    const r = await fetch(API + path, { method, headers: Object.assign({ Authorization: 'Bearer ' + tok.access }, body ? { 'Content-Type': 'application/json' } : {}), body: body && JSON.stringify(body) });
+    if (r.status === 401 && !retried) { await refresh(); return call(method, path, body, true); }
+    const text = await r.text();
+    let j = null;
+    try { j = JSON.parse(text); } catch (e) { /* control calls can answer with no JSON */ }
+    if (!r.ok) {
+      const er = (j && j.error) || {};
+      if (r.status === 429) {
+        const t = Date.now() + (+r.headers.get('Retry-After') || 10) * 1000;
+        blocked[er.reason === 'QUOTA_EXCEEDED' ? spot : 'all'] = t;
+        throw fail('limit', limitText(t));
+      }
+      throw fail(er.reason === 'NO_ACTIVE_DEVICE' ? 'device' : 'http' + r.status, er.message);
+    }
+    return j;
+  }
+  const limitText = t => 'Spotify’s usage limit was reached. Available again in ' + Math.max(1, Math.ceil((t - Date.now()) / 60000)) + ' min';
+  const kept = {};
+  const keep = (k, run) => kept[k] && Date.now() - kept[k].at < 300000 ? Promise.resolve(kept[k].v) : run().then(v => { kept[k] = { at: Date.now(), v }; return v; });
+  const pic = (imgs, small) => imgs && imgs.length ? imgs[small ? imgs.length - 1 : 0].url : '';
+  const mid = imgs => imgs && imgs.length ? imgs[imgs.length > 1 ? 1 : 0].url : ''; // about 300px, light on old tablets
+  const track = t => {
+    const imgs = (t.album || t.show || t).images;
+    return { id: t.id, uri: t.uri, title: t.name, artist: t.artists ? t.artists.map(a => a.name).join(', ') : (t.show ? t.show.name : ''), album: t.album ? t.album.name : '', art: pic(imgs), thumb: pic(imgs, true), mid: mid(imgs), duration: t.duration_ms };
+  };
+  const list = p => {
+    const n = (p.items || p.tracks || {}).total;
+    return { uri: p.uri, title: p.name, sub: n == null ? 'Playlist' : n + ' songs', art: mid(p.images) };
+  };
+  const E = encodeURIComponent, likes = {};
+  const put = (p, b) => call('PUT', p, b);
+
+  return {
+    redirect,
+    signedIn: () => !!tok,
+    signOut: () => save(null),
+    async login() {
+      const verifier = rand(), state = rand();
+      sessionStorage.setItem(KEY, JSON.stringify({ verifier, state }));
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+      location.href = AUTH + '/authorize?' + new URLSearchParams({ client_id: clientId, response_type: 'code', redirect_uri: redirect, scope: SCOPES, state, code_challenge_method: 'S256', code_challenge: b64(hash) });
+    },
+    async finishLogin() {
+      const q = new URLSearchParams(location.search);
+      if (!q.get('code') && !q.get('error')) return;
+      const s = JSON.parse(sessionStorage.getItem(KEY) || '{}');
+      sessionStorage.removeItem(KEY);
+      history.replaceState(null, '', redirect);
+      if (q.get('error')) throw fail('login', 'Spotify sign-in was cancelled');
+      if (!s.state || s.state !== q.get('state')) throw fail('login', 'Sign-in did not match. Please try again');
+      await token({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: redirect, code_verifier: s.verifier });
+    },
+    async state() {
+      const s = await call('GET', '/me/player?additional_types=track,episode');
+      if (!s || !s.item) return null;
+      const t = track(s.item);
+      if (likes[t.uri] === undefined) {
+        likes[t.uri] = false;
+        call('GET', '/me/library/contains?uris=' + E(t.uri)).then(r => { likes[t.uri] = !!r[0]; }, () => {});
+      }
+      const d = s.device || {};
+      return { playing: s.is_playing, progress: s.progress_ms || 0, track: t, shuffle: s.shuffle_state, repeat: s.repeat_state, liked: likes[t.uri], device: d.name || 'Choose a device', volume: d.supports_volume === false ? null : d.volume_percent };
+    },
+    play: () => put('/me/player/play'), pause: () => put('/me/player/pause'),
+    next: () => call('POST', '/me/player/next'), prev: () => call('POST', '/me/player/previous'),
+    seek: ms => put('/me/player/seek?position_ms=' + Math.round(ms)),
+    shuffle: v => put('/me/player/shuffle?state=' + v), repeat: v => put('/me/player/repeat?state=' + v),
+    volume: v => put('/me/player/volume?volume_percent=' + v),
+    async like(t, v) { await call(v ? 'PUT' : 'DELETE', '/me/library?uris=' + E(t.uri)); likes[t.uri] = v; },
+    async queue() { return (await call('GET', '/me/player/queue')).queue.map(track); },
+    enqueue: t => call('POST', '/me/player/queue?uri=' + E(t.uri)),
+    playlists: () => keep('lists', async () => (await call('GET', '/me/playlists?limit=50')).items.filter(Boolean).map(list)),
+    recent: () => keep('recent', async () => {
+      const seen = {};
+      return (await call('GET', '/me/player/recently-played?limit=30')).items.map(x => track(x.track)).filter(t => !seen[t.uri] && (seen[t.uri] = true)).slice(0, 12);
+    }),
+    async search(q) {
+      const r = await call('GET', '/search?type=track,playlist&limit=10&q=' + E(q));
+      return { tracks: r.tracks.items.filter(Boolean).map(track), playlists: r.playlists.items.filter(Boolean).map(list) };
+    },
+    async devices() { return (await call('GET', '/me/player/devices')).devices.filter(d => d.id && !d.is_restricted).map(d => ({ id: d.id, name: d.name, type: d.type, active: d.is_active })); },
+    transfer: id => put('/me/player', { device_ids: [id] }),
+    playContext: uri => put('/me/player/play', { context_uri: uri }),
+    playTrack: t => put('/me/player/play', { uris: [t.uri] })
+  };
+};
