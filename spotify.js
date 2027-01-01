@@ -46,7 +46,9 @@ window.SpotifyPlayer = function (clientId) {
         blocked[er.reason === 'QUOTA_EXCEEDED' ? spot : 'all'] = t;
         throw fail('limit', limitText(t));
       }
-      throw fail(er.reason === 'NO_ACTIVE_DEVICE' ? 'device' : 'http' + r.status, er.message);
+      // Spotify answers in plain text when this account is not on the app's allowlist
+      if (r.status === 403 && /may not be registered/i.test(text)) throw fail('notlisted', 'This Spotify account is not allowed to use the app yet. Add its email under User Management in the Spotify developer dashboard, or sign out in Settings and use the account that made the app.');
+      throw fail(er.reason === 'NO_ACTIVE_DEVICE' ? 'device' : 'http' + r.status, er.message || 'Spotify answered with error ' + r.status);
     }
     return j;
   }
@@ -74,7 +76,7 @@ window.SpotifyPlayer = function (clientId) {
       const verifier = rand(), state = rand();
       sessionStorage.setItem(KEY, JSON.stringify({ verifier, state }));
       const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-      location.href = AUTH + '/authorize?' + new URLSearchParams({ client_id: clientId, response_type: 'code', redirect_uri: redirect, scope: SCOPES, state, code_challenge_method: 'S256', code_challenge: b64(hash) });
+      location.href = AUTH + '/authorize?' + new URLSearchParams({ client_id: clientId, response_type: 'code', redirect_uri: redirect, scope: SCOPES, state, show_dialog: 'true', code_challenge_method: 'S256', code_challenge: b64(hash) });
     },
     async finishLogin() {
       const q = new URLSearchParams(location.search);

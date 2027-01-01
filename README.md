@@ -11,6 +11,8 @@ Without a Client ID it runs on sample songs.
 
 Spotify sign-ins last 6 months. After that the tablet asks you to sign in again.
 
+Other Spotify accounts must be added under User Management in the dashboard (up to 5), or Spotify answers with error 403.
+
 ## Files
 - `app.js`: screens and controls
 - `spotify.js`: sign-in and Spotify calls
