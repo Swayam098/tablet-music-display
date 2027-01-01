@@ -27,6 +27,11 @@ window.DemoPlayer = (function () {
     .map((l, i) => ({ uri: 'demo:list:' + i, title: l[0], sub: 24 + i * 7 + ' songs', art: art[l[1]] }));
   let devices = [{ id: 'a', name: 'Bedroom speaker', type: 'Speaker', active: true }, { id: 'b', name: 'Phone', type: 'Smartphone', active: false }, { id: 'c', name: 'Laptop', type: 'Computer', active: false }];
   let i = 0, extra = [], current = tracks[0], playing = true, pos = 74000, at = Date.now(), shuffle = false, repeat = 'off', vol = 55;
+  // Written for this demo
+  const words = {
+    1: ['Left the town with the windows down', 'Salt on the glass and the radio low', 'You were asleep before the bridge', 'I let the last exit go', '♪', 'It’s a long way down the coast', 'And I’m not counting the miles', 'Every light that I love the most', 'Is a light we pass for a while', '♪', 'Gas station coffee at half past two', 'A paper map we never could fold', 'You said that the sea looked new', 'I said that it only looked cold', '♪', 'It’s a long way down the coast', 'And the morning is taking its time', 'Of all the roads I could choose the most', 'I’d still choose yours over mine'],
+    2: ['The boats lie down on the sand', 'Like they finally heard the news', 'I walk where the water was', 'And carry both my shoes', '♪', 'Low tide, low tide', 'Show me what you hide', 'Everything I threw away', 'Is waiting on the other side']
+  };
   const liked = { 1: true };
   const now = () => playing ? pos + Date.now() - at : pos;
   const set = p => { pos = p; at = Date.now(); };
@@ -42,6 +47,10 @@ window.DemoPlayer = (function () {
     async next() { go(1); }, async prev() { now() > 4000 ? set(0) : go(-1); },
     async seek(ms) { set(ms); }, async shuffle(v) { shuffle = v; }, async repeat(v) { repeat = v; },
     async volume(v) { vol = v; }, async like(t, v) { liked[t.id] = v; },
+    async lyrics(t) {
+      const w = words[t.id];
+      return w ? { lines: w.map((text, k) => ({ at: 8000 + k * 6000, text })) } : null;
+    },
     async queue() { return extra.concat(tracks.slice(i + 1), tracks.slice(0, i)); },
     async enqueue(t) { extra.push(t); },
     async playlists() { return lists; },

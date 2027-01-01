@@ -16,5 +16,6 @@ Other Spotify accounts must be added under User Management in the dashboard (up 
 ## Files
 - `app.js`: screens and controls
 - `spotify.js`: sign-in and Spotify calls
+- `lyrics.js`: lyrics from LRCLIB (lrclib.net), a free community database
 - `demo.js`: sample songs
 - `config.js`: your Client ID

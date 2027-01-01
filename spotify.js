@@ -59,7 +59,7 @@ window.SpotifyPlayer = function (clientId) {
   const mid = imgs => imgs && imgs.length ? imgs[imgs.length > 1 ? 1 : 0].url : ''; // about 300px, light on old tablets
   const track = t => {
     const imgs = (t.album || t.show || t).images;
-    return { id: t.id, uri: t.uri, title: t.name, artist: t.artists ? t.artists.map(a => a.name).join(', ') : (t.show ? t.show.name : ''), album: t.album ? t.album.name : '', art: pic(imgs), thumb: pic(imgs, true), mid: mid(imgs), duration: t.duration_ms };
+    return { id: t.id, uri: t.uri, title: t.name, lead: t.artists && t.artists[0] ? t.artists[0].name : '', artist: t.artists ? t.artists.map(a => a.name).join(', ') : (t.show ? t.show.name : ''), album: t.album ? t.album.name : '', art: pic(imgs), thumb: pic(imgs, true), mid: mid(imgs), duration: t.duration_ms };
   };
   const list = p => {
     const n = (p.items || p.tracks || {}).total;

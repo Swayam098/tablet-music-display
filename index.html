@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <title>Spotify tablet display</title>
-<meta name="claude:search" content="A full-screen music remote for an old tablet, laid out like a car display. Shows large album art with big play, skip, shuffle and like buttons, plus library, search, queue and speaker screens, and a dim clock when idle. The background takes its colour from the album art. Runs with sample songs until Spotify is connected.">
+<meta name="claude:search" content="A full-screen music remote for an old tablet, laid out like a car display. Shows large album art with big play, skip, shuffle and like buttons, plus lyrics that follow the song, library, search, queue and speaker screens, and a dim clock when idle. The background takes its colour from the album art. Runs with sample songs until Spotify is connected.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101010">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <nav id="rail" aria-label="Screens">
@@ -40,6 +40,15 @@
       </div>
     </div>
   </section>
+  <section id="lyrics" class="view" hidden>
+    <header>
+      <img id="lart" alt=""><div><b id="ltitle"></b><small id="lartist"></small></div>
+      <button id="lprev" aria-label="Previous"></button>
+      <button id="lplay" aria-label="Play"></button>
+      <button id="lnext" aria-label="Next"></button>
+    </header>
+    <div id="lines"></div>
+  </section>
   <section id="library" class="view" hidden><div class="body"></div></section>
   <section id="search" class="view" hidden>
     <input id="q" type="search" placeholder="Songs, artists or playlists" autocomplete="off" aria-label="Search">
@@ -52,9 +61,10 @@
 <div id="toast" role="status"></div>
 <div id="idle" hidden><div id="idlebox"><div id="idletime"></div><div id="idledate"></div></div></div>
 <div id="dim"></div>
-<script src="config.js"></script>
-<script src="demo.js"></script>
-<script src="spotify.js"></script>
-<script src="app.js"></script>
+<script src="config.js?v=2"></script>
+<script src="demo.js?v=2"></script>
+<script src="spotify.js?v=2"></script>
+<script src="lyrics.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

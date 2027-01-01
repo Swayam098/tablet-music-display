@@ -5,6 +5,7 @@
     shuffle: 'M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z',
     repeat: 'M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z',
     like: 'M12 20.5l-1.3-1.2C5.9 15 3 12.300 3 8.900 3 6.200 5.100 4.100 7.800 4.100c1.600 0 3.200.8 4.200 2 1-1.200 2.600-2 4.200-2 2.700 0 4.800 2.100 4.800 4.800 0 3.400-2.900 6.100-7.700 10.400z',
+    lyrics: 'M4 5h16v2.200H4zM4 9.300h11v2.200H4zM4 13.600h16v2.200H4zM4 17.900h8v2.200H4z',
     now: 'M12 3v10.550A4 4 0 1014 17V7h4V3z',
     search: 'M15.5 14h-.79l-.28-.27A6.471 6.471 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
     library: 'M4 4h3v16H4zM9 4h3v16H9zM14.200 4.800l2.900-.8 4 15.200-2.900.8z',
@@ -94,6 +95,54 @@
     $('volume').style.setProperty('--p', $('volume').value + '%');
     $('device').lastChild.textContent = S ? S.device : 'Choose a device';
     drawSeek(progress());
+    $('ltitle').textContent = $('title').textContent; $('lartist').textContent = t ? t.artist : '';
+    const th = t ? t.thumb || a : ''; if ($('lart').getAttribute('src') !== th) $('lart').src = th;
+    $('lart').style.visibility = th ? '' : 'hidden';
+    setIcon($('lplay'), $('play').dataset.icon); $('lplay').setAttribute('aria-label', $('play').getAttribute('aria-label'));
+    if (view === 'lyrics') loadLyrics();
+  }
+
+  // Lyrics: looked up only while the screen is open, then followed by the song clock
+  let lyricFor = null, lyric = null, lineAt = -1, freeUntil = 0;
+  let shift = +store.get('lyrics-shift', '0') || 0;
+  async function loadLyrics() {
+    const t = S && S.track, key = t ? t.uri : '';
+    if (key === lyricFor) return;
+    lyricFor = key; lyric = null; lineAt = -1; freeUntil = 0;
+    const box = $('lines'), say = (m, again) => { box.textContent = ''; box.className = ''; box.appendChild(note(m)); if (again) box.appendChild(el('button', 'pill', 'Try again', () => { lyricFor = null; loadLyrics(); })); };
+    box.scrollTop = 0;
+    if (!t) return say('Play a song to see its lyrics.');
+    say('Looking for lyrics…');
+    let r;
+    try { r = await (player.demo ? player.lyrics(t) : window.Lyrics.get(t)); } catch (e) {
+      if (lyricFor === key) say(e instanceof TypeError ? 'Could not reach the lyrics service. Check the Wi-Fi.' : e.message, true);
+      return;
+    }
+    if (lyricFor !== key) return;
+    if (!r) return say('No lyrics found for this song.');
+    if (r.instrumental) return say('This one is instrumental.');
+    box.textContent = '';
+    if (r.plain) { box.className = 'plain'; r.plain.forEach(x => box.appendChild(el('p', '', x || '\u00a0'))); return; }
+    box.className = 'timed'; lyric = r.lines;
+    lyric.forEach(l => box.appendChild(el('button', '', l.text, () => { freeUntil = 0; act({ progress: l.at }, () => player.seek(l.at)); })));
+    follow();
+  }
+  function follow() {
+    if (view !== 'lyrics' || !lyric) return;
+    const now = progress() + shift + 250, box = $('lines');
+    let n = -1;
+    while (n + 1 < lyric.length && lyric[n + 1].at <= now) n++;
+    if (n !== lineAt) {
+      if (box.children[lineAt]) box.children[lineAt].className = '';
+      if (box.children[n]) box.children[n].className = 'on';
+      lineAt = n; box.dataset.moved = '';
+    }
+    // Leave the scroll alone for a few seconds after a finger touches it
+    if (box.dataset.moved !== 'yes' && Date.now() > freeUntil) {
+      const l = box.children[Math.max(n, 0)];
+      box.scrollTo({ top: l.offsetTop - box.clientHeight * .32, behavior: 'smooth' });
+      box.dataset.moved = 'yes';
+    }
   }
 
   // Ask the player what is happening. Just after a tap, trust the tap: Spotify takes a moment to catch up.
@@ -177,6 +226,10 @@
       }
       const dim = store.get('night-dim', 'on') === 'on';
       out.push(set('Dim at night', 'Darker screen from 11 pm to 7 am', dim ? 'On' : 'Off', () => { store.set('night-dim', dim ? 'off' : 'on'); tick(); show('settings'); }));
+      const move = d => () => { shift = Math.max(-5000, Math.min(5000, shift + d)); store.set('lyrics-shift', shift); show('settings'); };
+      const timing = set('Lyrics timing', shift ? Math.abs(shift) / 1000 + ' s ' + (shift > 0 ? 'earlier' : 'later') : 'Matches the song. Adjust if your speaker lags', 'Later', move(-250));
+      timing.appendChild(el('button', 'pill', 'Earlier', move(250)));
+      out.push(timing);
       out.push(set('Clock screen', 'Appears after 2 minutes with nothing playing', 'Show now', () => idle(true)));
       if (document.documentElement.requestFullscreen) out.push(set('Full screen', 'Hide the browser bars', document.fullscreenElement ? 'Exit' : 'Enter', () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => toast('Full screen is not available here')); }));
       return out;
@@ -189,6 +242,7 @@
     const same = v === view, mine = ++ticket; view = v;
     document.querySelectorAll('.view').forEach(s => { s.hidden = s.id !== v; });
     document.querySelectorAll('#rail button').forEach(b => { const on = b.dataset.view === v; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+    if (v === 'lyrics') { loadLyrics(); $('lines').dataset.moved = ''; follow(); }
     if (!views[v]) return;
     const body = $(v).querySelector('.body');
     if (!same) { body.textContent = ''; $(v).scrollTop = 0; }
@@ -219,12 +273,14 @@
   document.addEventListener('pointerdown', () => { lastTouch = lastActive = Date.now(); $('dim').classList.remove('on'); }, true);
   $('idle').addEventListener('click', () => { idle(false); sync(); });
 
-  $('tabs').innerHTML = [['now', 'Now playing'], ['library', 'Library'], ['search', 'Search'], ['queue', 'Queue'], ['devices', 'Devices']].map(t => `<button id="tab-${t[0]}" data-view="${t[0]}" aria-label="${t[1]}">${icon(t[0])}</button>`).join('');
+  $('tabs').innerHTML = [['now', 'Now playing'], ['lyrics', 'Lyrics'], ['library', 'Library'], ['search', 'Search'], ['queue', 'Queue'], ['devices', 'Devices']].map(t => `<button id="tab-${t[0]}" data-view="${t[0]}" aria-label="${t[1]}">${icon(t[0])}</button>`).join('');
   ['shuffle', 'prev', 'next', 'repeat', 'like'].forEach(n => { $(n).innerHTML = icon(n); });
-  $('tab-settings').innerHTML = icon('settings'); $('volicon').innerHTML = icon('volume'); $('device').innerHTML = icon('devices') + '<span></span>';
+  $('lprev').innerHTML = icon('prev'); $('lnext').innerHTML = icon('next'); $('tab-settings').innerHTML = icon('settings'); $('volicon').innerHTML = icon('volume'); $('device').innerHTML = icon('devices') + '<span></span>';
   document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
 
   $('play').onclick = () => { const p = S && S.playing; act({ playing: !p }, () => p ? player.pause() : player.play()); };
+  $('lplay').onclick = () => $('play').click(); $('lnext').onclick = () => $('next').click(); $('lprev').onclick = () => $('prev').click();
+  ['pointerdown', 'touchmove', 'wheel'].forEach(n => $('lines').addEventListener(n, () => { freeUntil = Date.now() + 5000; $('lines').dataset.moved = ''; }, { passive: true }));
   $('next').onclick = () => act(null, () => player.next());
   $('prev').onclick = () => act(null, () => player.prev());
   $('shuffle').onclick = () => { const v = !(S && S.shuffle); act({ shuffle: v }, () => player.shuffle(v)); };
@@ -241,7 +297,7 @@
   function awake() { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); }
 
   async function start() {
-    show('now'); tick(); setInterval(tick, 1000); awake();
+    show('now'); tick(); setInterval(tick, 1000); setInterval(follow, 250); awake();
     if (clientId && !framed) {
       spotify = window.SpotifyPlayer(clientId);
       try { await spotify.finishLogin(); } catch (e) { problem(e); }
