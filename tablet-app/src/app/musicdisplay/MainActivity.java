@@ -144,7 +144,7 @@ public class MainActivity extends Activity {
     static class Volume {
         private final AudioManager audio;
         Volume(AudioManager a) { audio = a; }
-        @JavascriptInterface public int appVersion() { return 7; }
+        @JavascriptInterface public int appVersion() { return 8; }
         @JavascriptInterface public String lastErrors() {
             if (!ours) return "";
             StringBuilder b = new StringBuilder();

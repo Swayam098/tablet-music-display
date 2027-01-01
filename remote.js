@@ -19,7 +19,7 @@ window.Remote = (function () {
     });
   }
   const api = {
-    log, here: () => false, changed: () => {},
+    log, client: () => '', here: () => false, changed: () => {},
     available: () => !!link(),
     status: () => ready ? 'connected' : joining ? 'connecting' : 'not connected',
     enabled: () => { try { return !!link() && localStorage.getItem('remote') === 'on'; } catch (e) { return false; } },
@@ -35,7 +35,7 @@ window.Remote = (function () {
     start(ask) {
       if (ready) return Promise.resolve();
       if (!joining || ask) {
-        const mine = joining = send(ask ? 120000 : 15000, id => link().connect(id, !!ask)).then(() => {
+        const mine = joining = send(ask ? 120000 : 15000, id => link().connectAs ? link().connectAs(id, !!ask, api.client()) : link().connect(id, !!ask)).then(() => {
           ready = true; note('connected'); try { localStorage.setItem('remote', 'on'); } catch (e) { /* works until restart */ }
         });
         const end = () => { if (joining === mine) joining = null; };

@@ -20,7 +20,7 @@ import org.json.JSONObject;
  * The page can only play, queue, resume and skip. Each call is answered through window.Remote in the page.
  */
 class TabletSpotify {
-    static final String CLIENT_ID = "52fc2795ec75422b8923e271b0bb80ad"; // public, the same as in config.js
+    static final String CLIENT_ID = "52fc2795ec75422b8923e271b0bb80ad"; // public, the same as in config.js. Used if the page names none
     private final Activity activity;
     private final WebView web;
     private final Handler main = new Handler();
@@ -32,13 +32,17 @@ class TabletSpotify {
     static boolean good(String uri) { return uri != null && uri.length() < 200 && uri.matches("spotify:[A-Za-z0-9:_.%-]+"); }
 
     /** Connects to the Spotify app, starting it if needed. With ask, Spotify may show its "Agree" screen. */
-    @JavascriptInterface public void connect(final int id, final boolean ask) {
+    @JavascriptInterface public void connect(int id, boolean ask) { connectAs(id, ask, CLIENT_ID); }
+
+    /** The same, with the Client ID of the Spotify developer app that this person set up. */
+    @JavascriptInterface public void connectAs(final int id, final boolean ask, String client) {
         if (!MainActivity.ours) return;
+        final String owner = client != null && client.matches("[0-9a-f]{32}") ? client : CLIENT_ID;
         main.post(new Runnable() { @Override public void run() {
             if (closed) return;
             if (remote != null && remote.isConnected()) { answer(id, true, ""); return; }
             try {
-                ConnectionParams p = new ConnectionParams.Builder(CLIENT_ID).setRedirectUri(MainActivity.HOME).showAuthView(ask).build();
+                ConnectionParams p = new ConnectionParams.Builder(owner).setRedirectUri(MainActivity.HOME).showAuthView(ask).build();
                 SpotifyAppRemote.connect(activity, p, new Connector.ConnectionListener() {
                     private boolean told;
                     @Override public void onConnected(SpotifyAppRemote r) {

@@ -32,7 +32,10 @@
   const time = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); };
 
   const framed = window.top !== window;
-  let clientId = window.CONFIG.clientId || store.get('client-id', '');
+  let clientId = store.get('client-id', '') || window.CONFIG.clientId;
+  // Lyrics, tempo and key come from other services, which Spotify's rules restrict. Off for new people, kept for those who had them
+  if (store.get('extras', '') === '') store.set('extras', store.get('spotify-display', '') ? 'on' : 'off');
+  const extras = () => player.demo || store.get('extras', 'off') === 'on';
   let spotify = null, player = window.DemoPlayer;
   let S = null, syncedAt = 0, holdUntil = 0, view = 'now', lastActive = Date.now(), seeking = false, sliding = false, wanted = null, artUrl = null, offline = false, timer;
 
@@ -143,6 +146,7 @@
     const box = $('lines'), say = (m, again) => { box.textContent = ''; box.className = ''; box.appendChild(note(m)); if (again) box.appendChild(el('button', 'pill', 'Try again', () => { lyricFor = null; loadLyrics(); })); };
     box.scrollTop = 0;
     if (!t) return say('Play a song to see its lyrics.');
+    if (!extras()) return say('Lyrics are switched off. You can turn them on in Settings.');
     say('Looking for lyrics…');
     let r;
     try { r = await (player.demo ? player.lyrics(t) : window.Lyrics.get(t)); } catch (e) {
@@ -318,6 +322,7 @@
   }
   // Picked in the list of devices: switch it on if needed, then move the music here
   // This tablet's own Spotify app, driven directly
+  window.Remote.client = () => clientId;
   window.Remote.here = () => !S || !S.device || playsHere();
   let soon;
   window.Remote.changed = uri => {
@@ -370,7 +375,7 @@
     const t = S && S.track, key = t ? t.uri : '';
     if (key === factsFor) return;
     factsFor = key; $('facts').textContent = '';
-    if (t) (player.demo ? player.facts(t) : window.Facts.get(t)).then(x => { if (factsFor === key) $('facts').textContent = x; }, () => { if (factsFor === key) factsFor = null; });
+    if (t && extras()) (player.demo ? player.facts(t) : window.Facts.get(t)).then(x => { if (factsFor === key) $('facts').textContent = x; }, () => { if (factsFor === key) factsFor = null; });
   }
   function openArtist(a, others) { singer = { a, others: others || [], from: view === 'singer' ? singer.from : view }; show('singer'); }
   function artistTapped() { const l = S && S.track.artists; if (l && l.length) openArtist(l[0], l); }
@@ -445,7 +450,7 @@
 
   // Spotify keeps the song list of its own playlists from other apps, but shares what is coming up.
   // So remember those songs as the playlist plays. Kept for a day, since these playlists change.
-  const VERSION = 25, DAY = 86400000;
+  const VERSION = 26, DAY = 86400000;
   // Spotify can write the same playlist's address in two ways, so compare the ID at the end
   const same = (a, b) => !!a && !!b && a.split(':').pop() === b.split(':').pop();
   const keyOf = uri => Object.keys(read('seen', {})).find(k => same(k, uri));
@@ -769,7 +774,7 @@
       else if (framed) out.push(note('You are looking at a preview with sample songs. Spotify sign-in works once this runs at its own web address.'));
       else {
         const c = el('input', '', []); c.id = 'cid'; c.placeholder = 'Spotify Client ID'; c.value = clientId; c.autocomplete = 'off'; c.setAttribute('aria-label', 'Spotify Client ID');
-        out.push(note('Showing sample songs. Enter your Client ID to connect. In your Spotify developer app, add this redirect address: ' + window.SpotifyPlayer('').redirect), c,
+        out.push(note('Showing sample songs. To connect, paste the Client ID of your own Spotify developer app. In that app, add this redirect address: ' + window.SpotifyPlayer('').redirect), c,
           el('div', 'set', [el('button', 'pill solid', 'Connect Spotify', () => {
             clientId = c.value.trim(); if (!clientId) return toast('Enter your Client ID first');
             store.set('client-id', clientId); spotify = window.SpotifyPlayer(clientId); spotify.login().catch(problem);
@@ -816,6 +821,7 @@
       const timing = set('Lyrics timing', shift ? Math.abs(shift) / 1000 + ' s ' + (shift > 0 ? 'earlier' : 'later') : 'Matches the song. Adjust if your speaker lags', 'Later', move(-250));
       timing.appendChild(el('button', 'pill', 'Earlier', move(250)));
       out.push(timing);
+      if (!player.demo) out.push(set('Lyrics, BPM and key', 'From LRCLIB and ReccoBeats, not from Spotify. Spotify’s rules for apps restrict this', extras() ? 'On' : 'Off', () => { store.set('extras', extras() ? 'off' : 'on'); lyricFor = factsFor = null; draw(); show('settings'); }));
       out.push(set('Clock screen', 'Appears after 2 minutes with nothing playing', 'Show now', () => { idle(true); manual = true; }));
       out.push(set('Show it while music plays', 'Cover, clock and spinning record after a minute without a touch', ambient() ? 'On' : 'Off', () => { store.set('ambient', ambient() ? 'off' : 'on'); show('settings'); }));
       const up = set('App version ' + VERSION, 'If something looks old or broken, load the newest version', 'Update', () => location.replace(location.pathname + '?fresh=' + Date.now()));
