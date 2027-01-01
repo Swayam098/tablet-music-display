@@ -46,6 +46,7 @@ main{flex:1;position:relative}
 #shuffle,#repeat,#like{color:rgba(255,255,255,.62);position:relative}
 #shuffle.on,#repeat.on,#like.on{color:var(--tint)}
 #shuffle.on:after,#repeat.on:after{content:"";position:absolute;bottom:8px;left:50%;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--tint)}
+#shuffle.no,#repeat.no,#next.no{opacity:.4}
 #repeat.one:before{content:"1";position:absolute;top:10px;right:6px;font-size:14px;font-weight:700}
 #like svg{fill:none;stroke:currentColor;stroke-width:2}
 #like.on svg{fill:currentColor}

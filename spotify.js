@@ -50,6 +50,7 @@ window.SpotifyPlayer = function (clientId) {
       }
       // Spotify answers in plain text when this account is not on the app's allowlist
       if (r.status === 403 && /may not be registered/i.test(text)) throw fail('notlisted', 'This Spotify account is not allowed to use the app yet. Add its email under User Management in the Spotify developer dashboard, or sign out in Settings and use the account that made the app.');
+      if (r.status === 403 && /restriction violated/i.test(er.message || '')) throw fail('restricted', 'Spotify does not allow that right now');
       throw fail(er.reason === 'NO_ACTIVE_DEVICE' ? 'device' : 'http' + r.status, er.message || 'Spotify answered with error ' + r.status);
     }
     return j;
@@ -103,7 +104,7 @@ window.SpotifyPlayer = function (clientId) {
         call('GET', '/me/library/contains?uris=' + E(t.uri)).then(r => { likes[t.uri] = !!r[0]; }, () => {});
       }
       const d = s.device || {};
-      return { context: s.context ? s.context.uri : '', playing: s.is_playing, progress: s.progress_ms || 0, track: t, shuffle: s.shuffle_state, repeat: s.repeat_state, liked: likes[t.uri], device: d.name || 'Choose a device', type: d.type || '', volume: d.supports_volume === false ? null : d.volume_percent };
+      return { context: s.context ? s.context.uri : '', playing: s.is_playing, progress: s.progress_ms || 0, track: t, shuffle: s.shuffle_state, repeat: s.repeat_state, liked: likes[t.uri], device: d.name || 'Choose a device', type: d.type || '', no: (s.actions && s.actions.disallows) || {}, volume: d.supports_volume === false ? null : d.volume_percent };
     },
     play: () => put('/me/player/play'), pause: () => put('/me/player/pause'),
     next: () => call('POST', '/me/player/next'), prev: () => call('POST', '/me/player/previous'),
