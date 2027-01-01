@@ -12,6 +12,7 @@ window.Facts = (function () {
     return out.join('  ·  ');
   }
   async function look(id) {
+    window.Limit.take('facts');
     const r = await fetch('https://api.reccobeats.com/v1/audio-features?ids=' + encodeURIComponent(id));
     if (!r.ok) throw new Error('busy');
     return words((await r.json()).content[0]);

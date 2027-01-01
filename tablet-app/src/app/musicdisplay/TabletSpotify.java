@@ -33,6 +33,7 @@ class TabletSpotify {
 
     /** Connects to the Spotify app, starting it if needed. With ask, Spotify may show its "Agree" screen. */
     @JavascriptInterface public void connect(final int id, final boolean ask) {
+        if (!MainActivity.ours) return;
         main.post(new Runnable() { @Override public void run() {
             if (closed) return;
             if (remote != null && remote.isConnected()) { answer(id, true, ""); return; }
@@ -56,6 +57,7 @@ class TabletSpotify {
 
     /** One of: play, queue, at (album or playlist, position), resume, next, here. */
     @JavascriptInterface public void run(final int id, final String what, final String uri, final int number) {
+        if (!MainActivity.ours) return;
         main.post(new Runnable() { @Override public void run() {
             if (remote == null || !remote.isConnected()) { answer(id, false, "SpotifyDisconnectedException not connected"); return; }
             if (("play".equals(what) || "queue".equals(what) || "at".equals(what)) && !good(uri)) { answer(id, false, "not a Spotify address"); return; }

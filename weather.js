@@ -3,6 +3,7 @@ window.Weather = (function () {
   const words = c => c === 0 ? 'Clear' : c <= 2 ? 'Partly cloudy' : c === 3 ? 'Cloudy' : c <= 48 ? 'Foggy' : c <= 57 ? 'Drizzle' : c <= 67 ? 'Rain' : c <= 77 ? 'Snow' : c <= 82 ? 'Showers' : c <= 86 ? 'Snow showers' : 'Thunderstorm';
   const kind = c => c === 0 ? 'sun' : c <= 2 ? 'partly' : c <= 48 ? 'cloud' : c <= 67 || (c >= 80 && c <= 82) ? 'rain' : c <= 86 ? 'snow' : 'storm';
   async function ask(url, q) {
+    window.Limit.take('weather');
     const r = await fetch(url + '?' + new URLSearchParams(q));
     if (!r.ok) throw new Error('The weather service is busy');
     return r.json();

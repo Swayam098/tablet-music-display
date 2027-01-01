@@ -1,10 +1,14 @@
 // Talks to Spotify from the browser. Signs in with PKCE, so no secret is stored anywhere.
 window.SpotifyPlayer = function (clientId) {
   const API = 'https://api.spotify.com/v1', AUTH = 'https://accounts.spotify.com', KEY = 'spotify-display';
-  const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-recently-played playlist-read-private playlist-read-collaborative user-library-read user-library-modify user-top-read playlist-modify-private playlist-modify-public streaming user-read-email user-read-private';
+  const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-recently-played playlist-read-private playlist-read-collaborative user-library-read user-library-modify user-top-read playlist-modify-private playlist-modify-public';
+  // Asked for only by people who switch on playing in the browser itself
+  const scopes = () => SCOPES + (localStorage.getItem('inside') === 'on' ? ' streaming user-read-email user-read-private' : '');
   const redirect = location.origin + location.pathname.replace(/index\.html$/, '');
-  let tok = JSON.parse(localStorage.getItem(KEY) || 'null'), refreshing = null, blocked = {};
+  let tok = JSON.parse(localStorage.getItem(KEY) || 'null'), refreshing = null, blocked = readBlocks();
   const trouble = []; // recent refusals, for the Check for problems page
+  // Spotify can ask for a long pause. Keep to it over a reload too
+  function readBlocks() { try { return JSON.parse(localStorage.getItem('spotify-pause')) || {}; } catch (e) { return {}; } }
   const save = t => { tok = t; t ? localStorage.setItem(KEY, JSON.stringify(t)) : localStorage.removeItem(KEY); };
   const b64 = bytes => btoa(String.fromCharCode.apply(null, bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const rand = () => b64(crypto.getRandomValues(new Uint8Array(48)));
@@ -12,6 +16,7 @@ window.SpotifyPlayer = function (clientId) {
 
   // Give up on a request that gets no answer, so the display can never wait for ever
   async function get(url, opts) {
+    window.Limit.take('spotify');
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), 10000);
     try { return await fetch(url, Object.assign({ signal: stop.signal }, opts)); }
     catch (e) { throw e.name === 'AbortError' ? fail('slow', 'Spotify is slow to answer. Trying again') : e; }
@@ -53,6 +58,7 @@ window.SpotifyPlayer = function (clientId) {
       if (r.status === 429) {
         const t = Date.now() + (+r.headers.get('Retry-After') || 10) * 1000;
         blocked[er.reason === 'QUOTA_EXCEEDED' ? spot : 'all'] = t;
+        localStorage.setItem('spotify-pause', JSON.stringify(blocked));
         throw fail('limit', limitText(t));
       }
       // Spotify answers in plain text when this account is not on the app's allowlist
@@ -112,7 +118,7 @@ window.SpotifyPlayer = function (clientId) {
       const verifier = rand(), state = rand();
       sessionStorage.setItem(KEY, JSON.stringify({ verifier, state }));
       const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-      location.href = AUTH + '/authorize?' + new URLSearchParams({ client_id: clientId, response_type: 'code', redirect_uri: redirect, scope: SCOPES, state, show_dialog: 'true', code_challenge_method: 'S256', code_challenge: b64(hash) });
+      location.href = AUTH + '/authorize?' + new URLSearchParams({ client_id: clientId, response_type: 'code', redirect_uri: redirect, scope: scopes(), state, show_dialog: 'true', code_challenge_method: 'S256', code_challenge: b64(hash) });
     },
     async finishLogin() {
       const q = new URLSearchParams(location.search);

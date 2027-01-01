@@ -3,6 +3,7 @@ package app.musicdisplay;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.os.Bundle;
@@ -10,9 +11,7 @@ import android.os.Handler;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
-import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
-import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -29,6 +28,8 @@ public class MainActivity extends Activity {
     static final String HOME = "https://swayam098.github.io/tablet-music-display/";
     private final Handler handler = new Handler();
     private final Runnable retry = new Runnable() { @Override public void run() { if (web != null) web.loadUrl(HOME); } };
+    /** True while the display's own page is open. The sign-in pages get no access to the tablet. */
+    static volatile boolean ours;
     WebView web;
     TabletSpotify spotify;
 
@@ -45,19 +46,15 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(100);
-        s.setMediaPlaybackRequiresUserGesture(false);
         s.setUserAgentString(plainAgent(s.getUserAgentString()));
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true); // Spotify's player runs in a frame of its own
         web.addJavascriptInterface(new Volume((AudioManager) getSystemService(Context.AUDIO_SERVICE)), "tabletVolume");
         spotify = new TabletSpotify(this, web);
         web.addJavascriptInterface(spotify, "tabletSpotify");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
         setContentView(web);
+        ours = true;
         web.loadUrl(HOME);
-        new Thread(new Runnable() { @Override public void run() {
-            if (Protection.prepare()) handler.post(retry); // load again, so the player starts with the certificate
-        } }).start();
     }
 
     /** In-app browsers add "Version/4.0", which makes Spotify's player take this for Safari 4 and fail. The "wv" mark stays. */
@@ -114,25 +111,16 @@ public class MainActivity extends Activity {
     /** Back steps out of the Spotify sign-in pages, and otherwise does nothing. */
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); }
 
-    /** Protected playback, for the display page and Spotify's player only. Camera, microphone and the rest stay refused. */
+    /** Camera, microphone and the like stay refused, as Android does by default. */
     static class Chrome extends WebChromeClient {
-        static boolean allowed(String host, String resource) {
-            return PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(resource) && ("swayam098.github.io".equals(host) || "sdk.scdn.co".equals(host));
-        }
         @Override public boolean onConsoleMessage(ConsoleMessage c) {
             if (c.messageLevel() == ConsoleMessage.MessageLevel.ERROR) note(c.message());
             return true;
         }
-        @Override public void onPermissionRequest(PermissionRequest r) {
-            for (String res : r.getResources()) {
-                if (allowed(r.getOrigin().getHost(), res)) { r.grant(new String[] { res }); return; }
-            }
-            note("Refused " + java.util.Arrays.toString(r.getResources()) + " for " + r.getOrigin().getHost());
-            r.deny();
-        }
     }
 
     private class Client extends WebViewClient {
+        @Override public void onPageStarted(WebView view, String url, Bitmap icon) { ours = url != null && url.startsWith(HOME); }
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest r) {
             return !"https".equals(r.getUrl().getScheme()); // stay in this window; ignore links to other apps
         }
@@ -152,21 +140,23 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** All that the web page can reach: this app's version, its recent errors, the state of protected sound, and the media volume from 0 to 100. */
+    /** All that the web page can reach: this app's version, its recent errors, and the media volume from 0 to 100. */
     static class Volume {
         private final AudioManager audio;
         Volume(AudioManager a) { audio = a; }
-        @JavascriptInterface public int appVersion() { return 6; }
-        @JavascriptInterface public String protection() { return Protection.status; }
+        @JavascriptInterface public int appVersion() { return 7; }
         @JavascriptInterface public String lastErrors() {
+            if (!ours) return "";
             StringBuilder b = new StringBuilder();
             synchronized (errors) { for (String e : errors) b.append(e).append('\n'); }
             return b.toString();
         }
         @JavascriptInterface public int getAudioVolume(int stream) {
+            if (!ours) return -1;
             return Math.round(100f * audio.getStreamVolume(AudioManager.STREAM_MUSIC) / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         }
         @JavascriptInterface public void setAudioVolume(int level, int stream) {
+            if (!ours) return;
             int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(Math.max(0, Math.min(100, level)) * max / 100f), 0);
         }

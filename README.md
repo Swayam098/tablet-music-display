@@ -14,7 +14,7 @@ Spotify sign-ins last 6 months. After that the tablet asks you to sign in again.
 Other Spotify accounts must be added under User Management in the dashboard (up to 5), or Spotify answers with error 403.
 
 ## Tablet app
-**[Download Music Display 2.1 (APK)](https://github.com/Swayam098/tablet-music-display/raw/main/music-display.apk)**
+**[Download Music Display 2.2 (APK)](https://github.com/Swayam098/tablet-music-display/raw/main/music-display.apk)**
 
 It shows the page full screen, keeps the screen on, opens at startup, lets the volume slider work, and plays the songs you pick through the tablet's own Spotify app. Made for a Fire HD 8 (8th generation) and needs Android 8 or newer.
 
@@ -34,5 +34,6 @@ The APK opens this repository's own page and uses its Client ID, so it works onl
 - `here.js`: optional, plays music in the page itself with Spotify's Web Playback SDK
 - `soundtest.js`: checks protected sound, for the problem page
 - `remote.js`: drives the tablet's Spotify app through the tablet app, which uses Spotify's App Remote kit and Gson (both Apache 2.0)
+- `limit.js`: caps how often each outside service is called
 - `demo.js`: sample songs
 - `config.js`: your Client ID

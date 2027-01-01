@@ -14,6 +14,7 @@ window.Lyrics = (function () {
   // "Song (feat. X) - 2011 Remaster" is usually filed as "Song"
   const plainTitle = t => t.replace(/\s*[([](feat|ft|with)\b[^)\]]*[)\]]/i, '').replace(/\s+-\s+.*(remaster|version|edit|mix|live|mono|stereo).*$/i, '').trim() || t;
   async function ask(path, q) {
+    window.Limit.take('lyrics');
     const r = await fetch(API + path + '?' + new URLSearchParams(q));
     if (r.status === 404) return null;
     if (!r.ok) throw new Error('The lyrics service is busy');
