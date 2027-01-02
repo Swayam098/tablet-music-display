@@ -32,6 +32,7 @@ It was made for an unused Amazon Fire HD 8, and the web app works in any modern 
 - [Privacy and safety](#privacy-and-safety)
 - [For developers](#for-developers)
 - [Good to know](#good-to-know)
+- [Licence](#licence)
 
 ---
 
@@ -43,7 +44,7 @@ It was made for an unused Amazon Fire HD 8, and the web app works in any modern 
 | **Gestures** | Swipe the cover to change song. Double-tap it to like. |
 | **Your library** | Playlists, albums, Liked Songs, recently played, and your most played songs and artists. |
 | **Search and artists** | Find anything, or tap an artist's name to see their songs and albums. |
-| **Queue** | See what is next and jump straight to it. |
+| **Queue** | See the rest of the album or playlist, plus songs queued from your phone, and jump to any of them. |
 | **Speakers** | Move the music to your phone, computer or speaker. |
 | **Quick play** | Pin four playlists to the main screen. |
 | **Sleep timer** | Stop after 15 to 60 minutes, or at the end of the song. |
@@ -154,7 +155,7 @@ That is all you need. The next step is only for tablets that should act as a per
 | Skip or go back | Swipe the cover left or right |
 | Like a song | Double-tap the cover, or tap the heart |
 | Save a song to a playlist | Tap **+** |
-| See what is next | Tap **Queue** |
+| See what is next, or jump to a song | Tap **Queue**, then tap a song |
 | See an artist's songs | Tap their name |
 | Pin a playlist to the main screen | Open it and tap **Pin to main screen** |
 | Stop the music later | Tap the **moon** |
@@ -162,6 +163,8 @@ That is all you need. The next step is only for tablets that should act as a per
 | Get the newest version | **Settings → Update** |
 
 **Where are Discover Weekly and Daily Mix?** Spotify leaves its own playlists out of the library it shares with apps. Play one once on any device and it appears under **Made by Spotify** to stay. You can also paste its link there.
+
+**Why is the queue sometimes short?** With shuffle on, and for playlists made by Spotify, Spotify shares only the next few songs. Otherwise the queue shows everything that is left.
 
 ---
 
@@ -261,3 +264,11 @@ It uses [Spotify's Android SDK](https://github.com/spotify/android-sdk) and [Gso
 - **Personal use only.** Your developer app is for you and up to five people you add. Spotify's [developer policy](https://developer.spotify.com/policy) applies to you as its owner.
 - **About lyrics, tempo and key.** They come from other services, not from Spotify, and Spotify's policy says apps should not combine its music with outside content such as lyrics. That is why they are off for new users. If you turn them on, that is your decision and your risk.
 - **Tested on** a Fire HD 8 (8th generation) with tablet app 2.1. Later versions have passed automated tests but have not been tried on a real tablet yet.
+
+---
+
+## Licence
+
+Music Display is free to use, change and share under the [MIT licence](LICENSE). Please keep the copyright notice.
+
+The licence covers the code in this repository. It does not cover Spotify's service, music, names or logos, or the other services the app connects to. Each has its own terms. The tablet app also contains Spotify's Android SDK and Gson, which are under the [Apache 2.0 licence](https://www.apache.org/licenses/LICENSE-2.0).
